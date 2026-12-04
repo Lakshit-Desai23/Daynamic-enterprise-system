@@ -554,19 +554,32 @@
   }
 }
 
+.rt-fields .rt-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+}
 .rt-multi {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 16px;
-  padding: 6px 0;
+  gap: 8px 18px;
+  padding: 4px 0;
 }
-.rt-check {
+.rt-fields .rt-check {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+  font-size: 13px;
   font-weight: 400;
 }
-.rt-check input {
-  width: auto;
+.client-runtime .rt-multi input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
   margin: 0;
+  padding: 0;
+  flex: none;
+  accent-color: var(--client-primary, #176b52);
 }

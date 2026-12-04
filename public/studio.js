@@ -643,10 +643,17 @@ function fieldDialog(id) {
     'multiselect',
     'relation',
   ];
+  const typeLabels = {
+    datetime: 'Date & time',
+    time: 'Time',
+    url: 'Web link (URL)',
+    select: 'Select (one option)',
+    multiselect: 'Multi-select (several options)',
+  };
   const dialog = openDialog(
     f ? 'Edit field' : 'Add a field',
     esc(m.name.toUpperCase()),
-    `<div class="form-grid"><label>Field name<input name="name" required maxlength="120" value="${esc(f?.name || '')}" placeholder="e.g. Customer email"></label><label>Data type<select name="type">${types.map((t) => `<option value="${t}" ${f?.type === t ? 'selected' : ''}>${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label></div><label data-options>Options (one per line)<textarea name="options" rows="4" placeholder="Draft&#10;Submitted&#10;Approved">${esc(f?.options?.join('\n') || '')}</textarea></label><label data-relation>Related model<select name="relation">${d.models.map((x) => `<option value="${x.id}" ${f?.relation === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label><div class="inline-checkboxes"><label><input name="required" type="checkbox" ${f?.required ? 'checked' : ''}>Required field</label><label><input name="unique" type="checkbox" ${f?.unique ? 'checked' : ''}>Unique value</label></div><div class="info-box"><p>Field identifiers stay stable. Type changes and field removal are blocked when this model contains records.</p></div>`,
+    `<div class="form-grid"><label>Field name<input name="name" required maxlength="120" value="${esc(f?.name || '')}" placeholder="e.g. Customer email"></label><label>Data type<select name="type">${types.map((t) => `<option value="${t}" ${f?.type === t ? 'selected' : ''}>${typeLabels[t] || t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label></div><label data-options>Options (one per line)<textarea name="options" rows="4" placeholder="Draft&#10;Submitted&#10;Approved">${esc(f?.options?.join('\n') || '')}</textarea></label><label data-relation>Related model<select name="relation">${d.models.map((x) => `<option value="${x.id}" ${f?.relation === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label><div class="inline-checkboxes"><label><input name="required" type="checkbox" ${f?.required ? 'checked' : ''}>Required field</label><label><input name="unique" type="checkbox" ${f?.unique ? 'checked' : ''}>Unique value</label></div><div class="info-box"><p>Field identifiers stay stable. Type changes and field removal are blocked when this model contains records.</p></div>`,
     async (data) => {
       const field = {
         id: f?.id || unique(data.get('name'), m.fields),

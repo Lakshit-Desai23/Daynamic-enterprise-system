@@ -373,7 +373,7 @@ export function mountRuntime(root, definition, base) {
       }
       if (f.type === 'multiselect') {
         const chosen = Array.isArray(value) ? value : [];
-        return `<div class="rt-multi" role="group" aria-label="${esc(f.name)}">${f.options
+        return `<div class="rt-multi">${f.options
           .map(
             (o) =>
               `<label class="rt-check"><input type="checkbox" name="${f.id}" value="${esc(o)}" data-base-disabled="${disabled}" data-base-required="false" ${chosen.includes(o) ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${esc(o)}</label>`,
@@ -401,7 +401,8 @@ export function mountRuntime(root, definition, base) {
       )
       .map(
         (f) =>
-          `<label data-field-wrapper="${f.id}">${esc(f.name)}${f.required ? ' *' : ''}${input(f)}${controlled.has(f.id) ? '<small>Managed by workflow</small>' : f.rollup ? '<small>Calculated from related records</small>' : f.formula ? '<small>Calculated on the server</small>' : ''}</label>`,
+          // A checkbox group cannot sit inside a <label>: a click on the field name would tick the first box.
+          `<${f.type === 'multiselect' ? `div role="group" class="rt-field-group" aria-labelledby="rt-group-${f.id}"` : 'label'} data-field-wrapper="${f.id}">${f.type === 'multiselect' ? `<span id="rt-group-${f.id}">${esc(f.name)}${f.required ? ' *' : ''}</span>` : esc(f.name) + (f.required ? ' *' : '')}${input(f)}${controlled.has(f.id) ? '<small>Managed by workflow</small>' : f.rollup ? '<small>Calculated from related records</small>' : f.formula ? '<small>Calculated on the server</small>' : ''}</${f.type === 'multiselect' ? 'div' : 'label'}>`,
       )
       .join('')}</div>${
       row
