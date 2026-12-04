@@ -149,6 +149,8 @@ test('printed values escape markup and format each field type', () => {
   );
   assert.equal(formatValue({ type: 'multiselect' }, ['Gym', 'Pool'], money), 'Gym, Pool');
   assert.equal(formatValue({ type: 'boolean' }, false, money), 'No');
+  assert.equal(formatValue({ type: 'number', name: 'Tax rate', maximum: 100 }, 18, money), '18%');
+  assert.equal(formatValue({ type: 'number', name: 'Quantity' }, 1200, money), '1,200');
   assert.equal(formatValue({ type: 'date' }, '2027-01-05', money), '5 Jan 2027');
   assert.equal(formatValue({ type: 'text' }, '', money), '—');
 });

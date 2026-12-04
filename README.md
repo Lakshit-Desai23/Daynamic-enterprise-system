@@ -70,6 +70,12 @@ Use **Business packs** to install a subset, review conflicts and permissions, or
 
 Payroll uses configured amounts; leave balances are maintained by HR. Receipt/dispatch documents require separate stock postings. Invoice tax is a configured rate and payments record funds handled elsewhere. Statutory payroll, tax filing, double-entry accounting and self-service portals remain future work.
 
+## Printable documents
+
+Document templates turn a record into an A4 document: invoice, quotation, purchase order, payment receipt or cost sheet. A template names the printed title, number and date fields, the other party through a relationship, detail fields, child line items, totals, terms, the roles that may print it and an optional condition (for example, not Draft). Open a record and choose the document button; the browser print dialog offers **Save as PDF**. The company name, address, email and currency from **Company setup** appear on every document.
+
+ERP includes a tax invoice, quotation and purchase order; Real Estate CRM includes a cost sheet with the payment schedule and a payment receipt. Related records print by name only for people who may read them, and printing is recorded in the activity log. Templates are defined in the app definition; a visual template editor is planned.
+
 ## Calculations and automations
 
 Calculations support add, subtract, multiply, divide, percentage, text join/case, day differences and first nonempty value. Dependencies can chain through other calculated fields; cycles and incompatible operands are rejected. Existing records are recalculated transactionally when a definition changes. Related-record sums/counts cascade transactionally and validate the final balances; changing a child can be rejected if a parent would become invalid. Derived parent updates are audited without firing parent automation events. CSV imports recompute calculated columns rather than trusting imported totals. Monetary calculations use rounded JavaScript numbers and are not an accounting engine.

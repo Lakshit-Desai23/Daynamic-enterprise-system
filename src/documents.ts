@@ -174,11 +174,14 @@ export function documentData(
   let lines: Record<string, unknown>[] | null = null;
   if (t.lines && readable(d, actor, t.lines.model)) {
     const lineModel = d.models.find((x) => x.id === t.lines!.model)!;
+    // Lines print in the order they were entered (rowid), even within the same millisecond.
     lines = store
-      .rawList(d.id, lineModel.id)
-      .filter((r) => r.values[t.lines!.relation] === id)
-      .toSorted((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
-      .map((r) => shown(lineModel, r.values));
+      .tenant(d.id)
+      .prepare(
+        'SELECT * FROM records WHERE app=? AND model=? AND json_extract(payload,?)=? ORDER BY created,rowid',
+      )
+      .all(d.id, lineModel.id, '$.' + t.lines.relation, id)
+      .map((r) => shown(lineModel, store.decode(r).values));
   }
   let profile: Record<string, unknown> | undefined;
   try {

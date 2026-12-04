@@ -20,7 +20,12 @@ export function formatValue(field, value, money) {
   if (value === null || value === undefined || value === '') return '—';
   if (!field) return esc(value);
   if (field.type === 'currency') return esc(money.format(Number(value)));
-  if (field.type === 'number') return esc(Number(value).toLocaleString('en-IN'));
+  if (field.type === 'number')
+    // Rates such as tax % or brokerage % are numbers limited to 100.
+    return esc(
+      Number(value).toLocaleString('en-IN') +
+        (field.maximum === 100 && /rate|%/i.test(field.name) ? '%' : ''),
+    );
   if (field.type === 'boolean') return value ? 'Yes' : 'No';
   if (field.type === 'multiselect') return esc(Array.isArray(value) ? value.join(', ') : value);
   if (field.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value))
@@ -118,7 +123,7 @@ footer{margin-top:26px;color:#8a978f;font-size:10.5px;display:flex;justify-conte
           .join('')}</table>`
       : ''
   }${t.terms ? `<div class="terms">${esc(t.terms)}</div>` : ''}
-<footer><span>${esc(company)}</span><span>Generated ${esc(data.generatedAt.slice(0, 16).replace('T', ' '))} UTC</span></footer>
+<footer><span>${esc(company)}</span><span>Generated ${esc(new Date(data.generatedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}</span></footer>
 </main></body></html>`;
 }
 
