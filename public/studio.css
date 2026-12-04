@@ -3096,3 +3096,9 @@ button svg {
     margin: 0 15px 15px;
   }
 }
+
+.permissions-table td select {
+  width: 100%;
+  min-width: 150px;
+  font-size: 12px;
+}

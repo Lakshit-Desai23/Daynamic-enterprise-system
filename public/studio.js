@@ -117,7 +117,19 @@ function scopePicker(role, m) {
       .filter((f) => f.type === 'user' && !f.formula && !f.rollup)
       .map((f) => ['user:' + f.id, 'Own (' + f.name + ')']),
     ...m.fields
-      .filter((f) => ['text', 'select'].includes(f.type) && !f.formula && !f.rollup)
+      // Branch-like fields: choices, or text fields named like a branch or place.
+      .filter(
+        (f) =>
+          !f.formula &&
+          !f.rollup &&
+          f.id !== 'status' &&
+          (f.type === 'select'
+            ? /branch|location|city|region|office|zone|site|area|state/i.test(
+                f.name + ' ' + f.id,
+              ) || f.id === current.split(':')[1]
+            : f.type === 'text' &&
+              /branch|location|city|region|office|zone|site|area/i.test(f.name + ' ' + f.id)),
+      )
       .map((f) => ['branch:' + f.id, 'Same branch (' + f.name + ')']),
   ];
   return `<select aria-label="${esc(role.name)} record access for ${esc(m.name)}" data-scope-role="${role.id}" data-scope-model="${m.id}" ${p?.read ? '' : 'disabled'}>${options
