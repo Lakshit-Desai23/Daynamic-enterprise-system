@@ -1,0 +1,83 @@
+.client-report {
+  margin: 24px;
+  background: white;
+  border: 1px solid #dfe8d7;
+  border-radius: 10px;
+  padding: 24px;
+  font:
+    13px 'Segoe UI',
+    system-ui,
+    sans-serif;
+  color: #647f53;
+}
+.client-report * {
+  box-sizing: border-box;
+}
+.client-report .report-controls {
+  display: flex;
+  gap: 15px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.client-report label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 11px;
+  color: #81976e;
+}
+.client-report select {
+  font: inherit;
+  background: white;
+  color: #688452;
+  border: 1px solid #dce6d1;
+  padding: 10px;
+  border-radius: 6px;
+}
+.client-report button {
+  font: inherit;
+  border: 0;
+  border-radius: 6px;
+  background: #176b52;
+  color: white;
+  padding: 11px 17px;
+  cursor: pointer;
+}
+.client-report .report-result {
+  margin-top: 25px;
+}
+.client-report .report-bars > div {
+  display: grid;
+  grid-template-columns: 160px 1fr 100px 80px;
+  align-items: center;
+  gap: 15px;
+  padding: 16px 0;
+  border-bottom: 1px solid #edf2e7;
+  font-size: 12px;
+}
+.client-report .report-bars i {
+  height: 18px;
+  border-radius: 4px;
+  background: #bcd6a9;
+}
+.client-report .report-bars small {
+  font-size: 10px;
+  color: #9bad88;
+}
+.client-report .muted {
+  font-size: 11px;
+  color: #91a67e;
+  line-height: 1.8;
+}
+@media (max-width: 700px) {
+  .client-report {
+    margin: 15px;
+    padding: 18px;
+  }
+  .client-report .report-bars > div {
+    grid-template-columns: 90px 1fr 70px;
+  }
+  .client-report .report-bars small {
+    display: none;
+  }
+}

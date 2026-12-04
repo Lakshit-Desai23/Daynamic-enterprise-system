@@ -1,0 +1,234 @@
+.auth-shell {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 100vh;
+  font:
+    14px 'Segoe UI',
+    system-ui,
+    sans-serif;
+  color: #294033;
+  background: #fbfcf9;
+}
+.auth-shell * {
+  box-sizing: border-box;
+}
+.auth-intro {
+  background: #e9f0e1;
+  padding: 10vh 12%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.auth-wordmark {
+  font-size: 38px;
+  font-weight: 750;
+  letter-spacing: -2px;
+  margin-bottom: 75px;
+}
+.auth-wordmark span {
+  color: #82a66b;
+}
+.auth-intro h1 {
+  font:
+    48px/1.2 Georgia,
+    serif;
+  letter-spacing: -1.4px;
+  margin: 0 0 25px;
+}
+.auth-intro p {
+  color: #6e855e;
+  font-size: 14px;
+  line-height: 1.8;
+}
+.auth-intro > small {
+  font-size: 11px;
+  color: #829c70;
+  margin-top: 60px;
+}
+.auth-form-panel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 45px;
+}
+.auth-form-panel > div {
+  max-width: 390px;
+  width: 100%;
+}
+.auth-form-panel h2 {
+  font-size: 29px;
+  font-weight: 550;
+  letter-spacing: -1px;
+  margin: 12px 0;
+}
+.auth-form-panel p {
+  color: #819275;
+  font-size: 13px;
+  line-height: 1.7;
+  margin-bottom: 30px;
+}
+.auth-shell label,
+.account-dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  margin: 19px 0;
+  color: #6e855e;
+}
+.auth-shell input,
+.account-dialog input {
+  border: 1px solid #d6e1cc;
+  background: white;
+  border-radius: 7px;
+  padding: 13px;
+  font: inherit;
+  color: #314c2d;
+  width: 100%;
+}
+.auth-shell button {
+  background: #176b52;
+  color: white;
+  width: 100%;
+  padding: 14px;
+  border: 0;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  margin-top: 25px;
+}
+.auth-shell button:disabled {
+  opacity: 0.6;
+}
+.auth-shell form > small {
+  font-size: 11px;
+  color: #8c9f7d;
+}
+.auth-error {
+  background: #fff0e9;
+  color: #ae7055;
+  font-size: 12px;
+  line-height: 1.7;
+  padding: 12px;
+  margin-top: 16px;
+  border-radius: 6px;
+}
+.session-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  padding: 12px 25px;
+  background: #f2f6ec;
+  border-bottom: 1px solid #e1e9d7;
+  font:
+    11px 'Segoe UI',
+    sans-serif;
+  color: #7f956c;
+}
+.session-controls button {
+  border: 0;
+  background: none;
+  font: inherit;
+  color: #617f4e;
+  cursor: pointer;
+  padding: 0;
+}
+.account-dialog {
+  border: 1px solid #d7e2ca;
+  border-radius: 12px;
+  width: min(430px, 92vw);
+  padding: 27px;
+  color: #486a37;
+  font:
+    14px 'Segoe UI',
+    sans-serif;
+}
+.account-dialog::backdrop {
+  background: #1c352a77;
+}
+.account-dialog h2 {
+  font-size: 22px;
+  font-weight: 500;
+}
+.account-dialog [role='alert'] {
+  color: #af6d50;
+  font-size: 12px;
+}
+.account-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.account-dialog button {
+  padding: 11px 16px;
+  border: 1px solid #d7e2ca;
+  border-radius: 6px;
+  background: #176b52;
+  color: white;
+  cursor: pointer;
+}
+.account-dialog button[type='button'] {
+  background: white;
+  color: #6b855a;
+}
+.portal-shell {
+  padding: 30px;
+  max-width: 1400px;
+  margin: auto;
+}
+.portal-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+  color: #456a36;
+  font:
+    20px 'Segoe UI',
+    sans-serif;
+}
+.portal-heading select {
+  padding: 10px;
+  border: 1px solid #d4dfca;
+  border-radius: 6px;
+}
+.auth-shell :focus-visible,
+.account-dialog :focus-visible {
+  outline: 3px solid #94b87b;
+  outline-offset: 3px;
+}
+@media (max-width: 700px) {
+  .auth-shell {
+    grid-template-columns: 1fr;
+  }
+  .auth-intro {
+    padding: 30px;
+  }
+  .auth-wordmark {
+    margin-bottom: 20px;
+    font-size: 30px;
+  }
+  .auth-intro h1 {
+    font-size: 32px;
+  }
+  .auth-intro > small {
+    margin-top: 18px;
+  }
+  .auth-form-panel {
+    padding: 30px;
+  }
+  .session-controls {
+    flex-wrap: wrap;
+    font-size: 10px;
+  }
+  .portal-shell {
+    padding: 15px;
+  }
+  .portal-heading {
+    display: block;
+  }
+  .portal-heading select {
+    margin-top: 12px;
+  }
+}

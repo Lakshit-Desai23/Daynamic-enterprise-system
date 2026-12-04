@@ -1,0 +1,174 @@
+.pack-picker {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.pack-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 22px;
+  background: white;
+  border: 1px solid #dde5e0;
+  border-radius: 12px;
+  gap: 8px;
+}
+.pack-choice strong {
+  font-size: 22px;
+}
+.pack-choice span {
+  color: #66766d;
+  font-size: 13px;
+}
+.pack-choice.active {
+  background: #edf7f1;
+  border: 2px solid #176b52;
+  padding: 21px;
+}
+.pack-panel {
+  padding: 26px;
+  margin-bottom: 20px;
+}
+.pack-modules {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 20px 0;
+}
+.pack-module {
+  display: flex;
+  gap: 12px;
+  padding: 17px;
+  border: 1px solid #e1e8e3;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.pack-module input {
+  margin-top: 4px;
+  accent-color: #176b52;
+}
+.pack-module span {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.pack-module small {
+  color: #69776e;
+  line-height: 1.5;
+}
+.pack-module b {
+  font-size: 12px;
+  color: #176b52;
+}
+.pack-module details {
+  font-size: 12px;
+  line-height: 1.7;
+  color: #526057;
+}
+.pack-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  margin: 20px 0;
+}
+.pack-options label {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.pack-options small {
+  font-weight: 400;
+  color: #69776e;
+}
+.pack-options input {
+  padding: 11px;
+  border: 1px solid #d4ded7;
+  border-radius: 7px;
+}
+.pack-review {
+  margin-top: 22px;
+  padding: 22px;
+  background: #f6f8f5;
+  border-radius: 10px;
+  line-height: 1.6;
+}
+.pack-review ul {
+  max-height: 280px;
+  overflow: auto;
+  padding-left: 24px;
+}
+.pack-review h3 {
+  margin-top: 0;
+}
+@media (max-width: 850px) {
+  .pack-picker,
+  .pack-modules,
+  .pack-options {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pack-context {
+  margin: 22px 20px;
+  padding: 16px;
+  border: 1px solid #d7e7dd;
+  background: #edf7f1;
+  border-radius: 10px;
+  display: grid;
+  gap: 8px;
+}
+.pack-context small {
+  font-size: 10px;
+  letter-spacing: 1.3px;
+  color: #176b52;
+}
+.pack-context strong {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.pack-context span {
+  font-size: 12px;
+  color: #69776e;
+}
+.pack-context button {
+  font-size: 12px;
+  text-align: left;
+}
+.pack-editor-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 22px;
+  margin-bottom: 24px;
+  border: 1px solid #bcd8c8;
+  border-radius: 10px;
+  background: #eef7f1;
+}
+.pack-editor-banner div {
+  flex: 1;
+}
+.pack-editor-banner p {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #52665a;
+  margin: 6px 0 0;
+}
+.pack-editor-banner button {
+  white-space: nowrap;
+}
+[data-resume-draft] {
+  width: 100%;
+  padding: 10px;
+  margin-top: 10px;
+  border: 1px solid #d4ded7;
+  border-radius: 7px;
+}
+@media (max-width: 850px) {
+  .pack-editor-banner {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

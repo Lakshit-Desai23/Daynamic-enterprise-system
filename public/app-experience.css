@@ -1,0 +1,440 @@
+.rt-experience-tools {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 16px 24px;
+  border-bottom: 1px solid #e0e8e2;
+  background: #f9fbf8;
+}
+.rt-global-search {
+  position: relative;
+  flex: 1;
+  max-width: 620px;
+}
+.rt-global-search label {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+}
+.rt-global-search input {
+  width: 100%;
+  padding: 11px;
+  border: 1px solid #d5dfd7;
+  border-radius: 8px;
+}
+.rt-search-results {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 15;
+  background: white;
+  box-shadow: 0 14px 40px #102b2222;
+  border: 1px solid #dce5de;
+  max-height: 350px;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 8px;
+}
+.rt-search-results button {
+  display: flex;
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+  border: 0;
+  background: white;
+  padding: 12px;
+  cursor: pointer;
+}
+.rt-search-results button:hover {
+  background: #eef5f0;
+}
+.rt-search-results span {
+  color: #66776b;
+  font-size: 12px;
+}
+.rt-dashboard {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.rt-dashboard.stack {
+  grid-template-columns: 1fr;
+}
+.rt-widget {
+  padding: 24px;
+  background: white;
+  border: 1px solid #dce5de;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.rt-widget h2 {
+  font-size: 16px;
+  margin: 0 0 18px;
+}
+.rt-widget p {
+  line-height: 1.7;
+  color: #63766a;
+}
+.rt-widget li {
+  margin: 12px 0;
+}
+.rt-widget button {
+  border: 0;
+  background: none;
+  color: var(--client-primary);
+  cursor: pointer;
+  text-align: left;
+}
+.rt-metric {
+  font-size: 38px;
+  color: var(--client-primary);
+}
+.rt-chart-row {
+  display: grid;
+  grid-template-columns: 100px 1fr 65px;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0;
+  font-size: 12px;
+}
+.rt-chart-row > div {
+  background: #edf2ec;
+  height: 12px;
+  border-radius: 8px;
+}
+.rt-chart-row i {
+  display: block;
+  height: 12px;
+  background: var(--client-primary);
+  border-radius: 8px;
+}
+.rt-related,
+.rt-files,
+.rt-onboarding {
+  padding: 20px;
+  border-top: 1px solid #e0e6e1;
+}
+.rt-related h3,
+.rt-files h3 {
+  font-size: 16px;
+  margin-top: 0;
+}
+.rt-related small {
+  font-weight: 400;
+  color: #6a7b6e;
+}
+.rt-related p,
+.rt-files p,
+.rt-onboarding p {
+  color: #66756b;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.rt-related button {
+  margin: 6px 14px 6px 0;
+}
+.rt-files li {
+  margin: 12px 0;
+}
+.rt-files a {
+  color: var(--client-primary);
+}
+.rt-onboarding article {
+  padding: 12px 0;
+}
+.rt-dialog .rt-form-help {
+  padding: 0 24px;
+  color: #63766a;
+  line-height: 1.6;
+}
+.rt-dialog [hidden] {
+  display: none !important;
+}
+.rt-nav-group {
+  padding-top: 12px;
+}
+.rt-nav-group > small {
+  display: block;
+  font-size: 10px;
+  color: #7b8a7f;
+  margin: 10px 10px;
+}
+.rt-extra-actions {
+  padding: 15px 24px;
+  border-top: 1px solid #e0e8e0;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.rt-lock-notice {
+  padding: 12px 24px;
+  background: #f6f4e9;
+  color: #6a613b;
+  font-size: 13px;
+}
+@media (max-width: 850px) {
+  .rt-dashboard {
+    grid-template-columns: 1fr;
+  }
+  .rt-experience-tools {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .rt-global-search label {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .rt-chart-row {
+    grid-template-columns: 80px 1fr 50px;
+  }
+}
+
+.feature-dialog [hidden] {
+  display: none !important;
+}
+
+/* Shared form finish for builder dialogs and generated application screens. */
+.feature-dialog {
+  width: min(760px, 94vw);
+  max-height: 90vh;
+  padding: 0;
+  border: 1px solid #dce6e0;
+  border-radius: 18px;
+  background: #fff;
+  color: #253e32;
+  box-shadow: 0 28px 90px #163a2930;
+  font:
+    14px 'Segoe UI',
+    system-ui,
+    sans-serif;
+}
+.feature-dialog::backdrop {
+  background: #142d2566;
+  backdrop-filter: blur(4px);
+}
+.feature-dialog header {
+  padding: 24px 28px;
+  border-bottom: 1px solid #e5ece6;
+  background: linear-gradient(120deg, #f0f7f1, #fff);
+}
+.feature-dialog h2 {
+  font-size: 22px;
+  letter-spacing: -0.6px;
+  margin: 0;
+  line-height: 1.35;
+  font-weight: 650;
+}
+.feature-dialog [data-body] {
+  padding: 24px 28px;
+  display: grid;
+  gap: 18px;
+}
+.feature-dialog label:not(.feature-check),
+.pack-panel > label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #496252;
+  line-height: 1.5;
+}
+.feature-dialog
+  :is(input, select, textarea):not([type='checkbox']):not([type='radio']):not([type='color']):not(
+    [type='range']
+  ),
+.pack-panel > label select {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid #cfddd3;
+  border-radius: 9px;
+  background: #fbfdfb;
+  color: #263e32;
+  font:
+    14px 'Segoe UI',
+    system-ui,
+    sans-serif;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+.feature-dialog textarea {
+  min-height: 90px;
+  resize: vertical;
+}
+.feature-dialog :is(input, select, textarea):focus-visible {
+  outline: 2px solid #82b99c;
+  outline-offset: 2px;
+  border-color: #36835f;
+  box-shadow: 0 0 0 4px #176b520c;
+}
+.feature-dialog input::placeholder {
+  color: #8b9c91;
+}
+.feature-dialog fieldset {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid #dfe8e1;
+  border-radius: 12px;
+  background: #f8fbf8;
+  display: flex;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+}
+.feature-dialog legend {
+  padding: 0 7px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #496252;
+}
+.feature-dialog .feature-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.feature-dialog :is(input[type='checkbox'], input[type='radio']) {
+  width: 17px;
+  height: 17px;
+  accent-color: #176b52;
+  flex-shrink: 0;
+}
+.feature-dialog button {
+  padding: 9px 14px;
+  min-height: 38px;
+  border: 1px solid #d9e4dc;
+  border-radius: 8px;
+  background: white;
+  color: #365943;
+  font:
+    600 12px 'Segoe UI',
+    system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.feature-dialog button:hover {
+  background: #eef5ef;
+  border-color: #a9c6b3;
+}
+.feature-dialog button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+.feature-dialog footer {
+  padding: 18px 28px;
+  border-top: 1px solid #e4ece6;
+  background: #f8fbf8;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.feature-dialog footer button[type='submit'] {
+  background: #176b52;
+  color: #fff;
+  border-color: #176b52;
+  min-width: 100px;
+  box-shadow: 0 3px 8px #176b521c;
+}
+.feature-dialog footer button[type='submit']:hover {
+  background: #12533f;
+}
+.feature-dialog .feature-error:empty {
+  display: none;
+}
+.feature-dialog .feature-error:not(:empty) {
+  padding: 12px 18px;
+  margin: 0 28px 18px;
+  border-radius: 9px;
+  background: #fff1eb;
+  color: #a03d2d;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.feature-dialog .pack-review {
+  padding: 18px;
+  border: 1px solid #dfe8e1;
+  border-radius: 12px;
+  background: #f8fbf8;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.feature-dialog .pack-review h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.feature-dialog p {
+  line-height: 1.65;
+}
+#modal {
+  box-shadow: 0 28px 90px #163a2928;
+}
+#modal header {
+  background: linear-gradient(120deg, #f0f7f1, #fff);
+}
+#modal header h2 {
+  color: #2c4b39;
+  font-weight: 600;
+}
+#modal .modal-fields label {
+  color: #496252;
+  line-height: 1.5;
+}
+#modal
+  .modal-fields
+  :is(input, select, textarea):not([type='checkbox']):not([type='color']):not([type='range']) {
+  border-radius: 9px;
+  min-height: 42px;
+  background: #fbfdfb;
+  color: #263e32;
+  border-color: #cfddd3;
+  padding: 10px 12px;
+}
+.rt-dialog {
+  box-shadow: 0 28px 90px #163a2930;
+  background: white;
+}
+.rt-dialog header {
+  background: linear-gradient(120deg, #f2f8f3, #fff);
+}
+.rt-fields :is(input, select, textarea) {
+  width: 100%;
+  min-height: 42px;
+  background: #fbfdfb;
+}
+.rt-fields label {
+  line-height: 1.5;
+  color: #45634f;
+}
+.rt-dialog footer {
+  background: #f8fbf8;
+}
+@media (max-width: 600px) {
+  .feature-dialog [data-body] {
+    padding: 18px;
+    gap: 16px;
+  }
+  .feature-dialog header,
+  .feature-dialog footer {
+    padding: 18px;
+  }
+  .feature-dialog h2 {
+    font-size: 20px;
+  }
+  .feature-dialog .pack-review {
+    padding: 14px;
+  }
+  .feature-dialog fieldset {
+    padding: 12px;
+    flex-direction: column;
+  }
+  .feature-dialog .feature-error:not(:empty) {
+    margin: 0 18px 14px;
+  }
+}

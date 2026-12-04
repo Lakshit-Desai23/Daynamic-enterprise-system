@@ -1,0 +1,24 @@
+{
+  "name": "forma-enterprise-studio",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "description": "Local-first no-code enterprise application builder and selective app compiler",
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "dev": "node --watch src/server.ts",
+    "test": "node --test tests/*.test.ts",
+    "export": "node scripts/export.ts",
+    "restore": "node scripts/restore.ts",
+    "export-template": "node scripts/export-template.ts",
+    "format": "prettier --write \"src/**/*.ts\" \"public/**/*.{js,css,html}\" \"scripts/**/*.ts\" \"tests/**/*.ts\" \"docs/**/*.md\" README.md package.json .prettierrc.json",
+    "format:check": "prettier --check \"src/**/*.ts\" \"public/**/*.{js,css,html}\" \"scripts/**/*.ts\" \"tests/**/*.ts\" \"docs/**/*.md\" README.md package.json .prettierrc.json",
+    "reset-data": "node scripts/reset-data.ts"
+  },
+  "devDependencies": {
+    "prettier": "3.9.10"
+  }
+}

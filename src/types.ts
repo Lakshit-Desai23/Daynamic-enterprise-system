@@ -1,0 +1,217 @@
+export type FieldType =
+  | 'text'
+  | 'textarea'
+  | 'email'
+  | 'phone'
+  | 'number'
+  | 'currency'
+  | 'boolean'
+  | 'date'
+  | 'select'
+  | 'relation';
+export type Operand = { field: string } | { value: string | number | boolean | null };
+export type Formula = {
+  operator:
+    | 'add'
+    | 'subtract'
+    | 'multiply'
+    | 'divide'
+    | 'percentage'
+    | 'concat'
+    | 'uppercase'
+    | 'lowercase'
+    | 'days_between'
+    | 'coalesce';
+  operands: Operand[];
+  decimals?: number;
+};
+export type Rollup = {
+  model: string;
+  relation: string;
+  operation: 'sum' | 'count';
+  field?: string;
+  filter?: { field: string; value: string };
+};
+export type Field = {
+  id: string;
+  name: string;
+  type: FieldType;
+  required: boolean;
+  unique?: boolean;
+  options?: string[];
+  relation?: string;
+  formula?: Formula;
+  rollup?: Rollup;
+  minimum?: number;
+  maximum?: number;
+  showWhen?: Condition;
+};
+export type RecordRule = {
+  id: string;
+  left: string;
+  operator: 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte';
+  rightField?: string;
+  value?: string | number | boolean;
+  message: string;
+  when?: { field: string; value: string | number | boolean };
+};
+export type ReferenceLock = { relation: string; field: string; states: string[] };
+export type Model = {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  fields: Field[];
+  screen: { layout: 'table' | 'cards'; visible: string[] };
+  rules?: RecordRule[];
+  lockedWhen?: { field: string; states: string[] };
+  referenceLocks?: ReferenceLock[];
+  uniqueTogether?: string[][];
+  form?: {
+    order: string[];
+    help?: string;
+    related?: { model: string; relation: string; title: string }[];
+  };
+  attachments?: boolean;
+};
+export type Permission = {
+  model: string;
+  read: boolean;
+  create: boolean;
+  update: boolean;
+  delete: boolean;
+};
+export type Role = { id: string; name: string; permissions: Permission[] };
+export type Condition = {
+  field: string;
+  operator: 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'not_empty';
+  value: string;
+};
+export type Transition = {
+  id: string;
+  name: string;
+  from: string;
+  to: string;
+  roles: string[];
+  condition?: Condition;
+  conditions?: { mode: 'all' | 'any'; items: Condition[] };
+  approvals?: number;
+  action?: { field: string; value: string };
+};
+export type Workflow = {
+  id: string;
+  name: string;
+  model: string;
+  field: string;
+  initial: string;
+  enabled: boolean;
+  transitions: Transition[];
+};
+export type AutomationAction =
+  | { type: 'update'; field: string; value: string; source?: string }
+  | { type: 'notify'; role: string; title: string; message: string }
+  | {
+      type: 'whatsapp';
+      phoneField: string;
+      consentField: string;
+      template: string;
+      language: string;
+      parameters: string[];
+    };
+export type Automation = {
+  id: string;
+  name: string;
+  model: string;
+  enabled: boolean;
+  trigger: 'created' | 'updated' | 'transition' | 'schedule';
+  runAs: string;
+  condition?: Condition;
+  schedule?: { minutes: number; startsAt: string };
+  actions: AutomationAction[];
+};
+export type DashboardWidget = {
+  id: string;
+  kind: 'metric' | 'chart' | 'list' | 'text';
+  title: string;
+  model?: string;
+  metric?: 'count' | 'sum' | 'avg' | 'min' | 'max';
+  field?: string;
+  group?: string;
+  text?: string;
+  filter?: Condition;
+};
+export type AppPage = {
+  id: string;
+  name: string;
+  roles: string[];
+  layout: 'grid' | 'stack';
+  widgets: DashboardWidget[];
+};
+export type ValueMapping = {
+  field: string;
+  source?: string;
+  value?: string | number | boolean | null;
+  operation?: 'set' | 'add' | 'subtract';
+};
+export type RecordAction = {
+  id: string;
+  name: string;
+  model: string;
+  roles: string[];
+  condition?: Condition;
+  trigger?: 'manual' | 'created' | 'updated' | 'transition';
+  steps: (
+    | { type: 'update'; values: ValueMapping[] }
+    | { type: 'create'; model: string; relation: string; values: ValueMapping[] }
+    | { type: 'update_related'; model: string; relation: string; values: ValueMapping[] }
+  )[];
+};
+export type Definition = {
+  pages?: AppPage[];
+  recordActions?: RecordAction[];
+  onboarding?: {
+    title: string;
+    steps: { id: string; title: string; description: string; model?: string }[];
+  };
+  workspaceKind?: 'client' | 'pack-editor';
+  modules?: {
+    id: string;
+    name: string;
+    description: string;
+    models: string[];
+    requires: string[];
+  }[];
+  packSource?: { id: string; revision: number };
+  version: 1;
+  id: string;
+  name: string;
+  description: string;
+  revision: number;
+  theme: {
+    primary: string;
+    radius: number;
+    density: 'comfortable' | 'compact';
+    font: 'sans' | 'serif';
+    navigation: 'sidebar' | 'top';
+  };
+  models: Model[];
+  workflows: Workflow[];
+  roles: Role[];
+  automations?: Automation[];
+  businessPacks?: {
+    id: string;
+    version: string;
+    namespace: string;
+    modules: string[];
+    models: string[];
+    moduleModels?: Record<string, string[]>;
+  }[];
+};
+export type RecordRow = {
+  id: string;
+  model: string;
+  values: Record<string, unknown>;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+};

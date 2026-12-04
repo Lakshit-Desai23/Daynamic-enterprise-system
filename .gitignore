@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Local runtime data: databases, uploads, encryption key (never commit)
+data/
+*.sqlite*
+*.key
+.env
+.env.*
+
+# Generated output
+exports/
+test-results/
+*.log
+
+# Local safety backups
+_backups/

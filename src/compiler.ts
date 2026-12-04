@@ -1,0 +1,281 @@
+import { validators } from './validators.ts';
+import { pruneExperience } from './experience-schema.ts';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { validateDefinition } from './definition.ts';
+import { assert } from './errors.ts';
+import type { Definition } from './types.ts';
+const root = new URL('../', import.meta.url);
+export function plan(input: Definition, requested: string[]) {
+  const d = validateDefinition(input);
+  assert(
+    Array.isArray(requested) &&
+      requested.length > 0 &&
+      requested.every((id) => d.models.some((m) => m.id === id)),
+    'Select at least one valid model.',
+  );
+  const selected = new Set(requested),
+    dependencies: string[] = [];
+  const visited = new Set<string>();
+  const include = (id: string) => {
+    if (visited.has(id)) return;
+    visited.add(id);
+    for (const f of d.models.find((m) => m.id === id)!.fields)
+      for (const target of [
+        f.type === 'relation' ? f.relation : undefined,
+        f.rollup?.model,
+        ...(d.models.find((m) => m.id === id)!.form?.related || []).map((s) => s.model),
+        ...(d.recordActions || [])
+          .filter((a) => a.model === id)
+          .flatMap((a) => a.steps.filter((s) => s.type !== 'update').map((s) => s.model)),
+      ])
+        if (target) {
+          if (!selected.has(target)) {
+            selected.add(target);
+            dependencies.push(target);
+          }
+          include(target);
+        }
+  };
+  for (const id of requested) include(id);
+  d.models = d.models.filter((m) => selected.has(m.id)).map((m) => ({ ...m, enabled: true }));
+  d.workflows = d.workflows.filter((w) => selected.has(w.model) && w.enabled);
+  if (d.automations)
+    d.automations = d.automations.filter((a) => selected.has(a.model) && a.enabled);
+  d.roles = d.roles.map((r) => ({
+    ...r,
+    permissions: r.permissions.filter((p) => selected.has(p.model)),
+  }));
+  if (d.businessPacks)
+    d.businessPacks = d.businessPacks
+      .map((p) => {
+        const moduleModels = p.moduleModels
+          ? Object.fromEntries(
+              Object.entries(p.moduleModels)
+                .map(([id, models]) => [id, models.filter((id) => selected.has(id))])
+                .filter(([, models]) => (models as string[]).length),
+            )
+          : undefined;
+        return {
+          ...p,
+          models: p.models.filter((id) => selected.has(id)),
+          modules: moduleModels ? Object.keys(moduleModels) : [],
+          ...(moduleModels ? { moduleModels } : {}),
+        };
+      })
+      .filter((p) => p.models.length);
+  if (d.modules) {
+    d.modules = d.modules
+      .map((m) => ({ ...m, models: m.models.filter((id) => selected.has(id)) }))
+      .filter((m) => m.models.length);
+    const included = new Set(d.modules.map((m) => m.id));
+    d.modules.forEach((m) => (m.requires = m.requires.filter((id) => included.has(id))));
+  }
+  delete d.packSource;
+  delete d.workspaceKind;
+  pruneExperience(d, selected);
+  const fieldTypes = [...new Set(d.models.flatMap((m) => m.fields.map((f) => f.type)))].sort();
+  return {
+    definition: d,
+    requested,
+    dependencies,
+    fieldTypes,
+    excluded: input.models.filter((m) => !selected.has(m.id)).map((m) => m.id),
+    workflows: d.workflows.map((w) => w.id),
+  };
+}
+export async function compile(input: Definition, selected: string[]) {
+  const p = plan(input, selected),
+    files: Record<string, string> = {};
+  const hasRollups = p.definition.models.some((m) => m.fields.some((f) => f.rollup)),
+    hasCalculations = p.definition.models.some((m) => m.fields.some((f) => f.formula)),
+    hasAutomations = !!p.definition.automations?.length,
+    hasWhatsApp = !!p.definition.automations?.some((a) =>
+      a.actions.some((step) => step.type === 'whatsapp'),
+    ),
+    hasNotifications = !!p.definition.automations?.some((a) =>
+      a.actions.some((step) => step.type === 'notify'),
+    );
+  for (const path of [
+    'src/types.ts',
+    'src/experience-api.ts',
+    'src/experience-schema.ts',
+    'src/predicates.ts',
+    'src/modules.ts',
+    'src/errors.ts',
+    'src/store.ts',
+    'src/record-policies.ts',
+    'src/http.ts',
+    'src/auth.ts',
+    'src/members-api.ts',
+    'src/data-tools.ts',
+    'src/definition.ts',
+    'src/lifecycle.ts',
+    'src/runtime-lock.ts',
+    ...(p.workflows.length ? ['src/workflow.ts'] : []),
+    'public/runtime.js',
+    'public/runtime.css',
+    'public/app-experience.js',
+    'public/app-experience.css',
+    'public/forms.css',
+    'public/auth.js',
+    'public/auth.css',
+    'public/members.js',
+    'public/reports.js',
+    'public/reports.css',
+  ])
+    files[path] = await readFile(new URL(path, root), 'utf8');
+  const moduleSource = files['src/modules.ts'];
+  files['src/modules.ts'] =
+    "import type {Definition} from './types.ts';\nimport {assert} from './errors.ts';\n" +
+    moduleSource.slice(
+      moduleSource.indexOf('export function validateModules'),
+      moduleSource.indexOf('export function pruneModuleModels'),
+    );
+  files['src/rollups.ts'] = hasRollups
+    ? await readFile(new URL('src/rollups.ts', root), 'utf8')
+    : `import {applyComputed} from './formulas.ts';\nimport {assert} from './errors.ts';\nexport const calculateRecord=(_s:any,_d:any,m:any,v:any,_id?:string)=>applyComputed(m,v);\nexport const refreshRollups=(..._args:any[])=>{};\nexport const rollupOrder=(d:any)=>d.models.map((m:any)=>m.id);\nexport const validateRollups=(d:any)=>assert(!d.models.some((m:any)=>m.fields.some((f:any)=>f.rollup)),'Related-record calculations are not included in this build.');\n`;
+  files['src/formulas.ts'] =
+    hasCalculations || hasRollups
+      ? await readFile(new URL('src/formulas.ts', root), 'utf8')
+      : `import {assert} from './errors.ts';\nexport const applyComputed=(_model:any,input:any)=>structuredClone(input);\nexport const rejectComputedInput=(_model:any,_input:any)=>{};\nexport const validateFormulas=(model:any)=>{for(const f of model.fields){assert(!f.formula,'Calculations are not included in this build.');if(f.minimum!==undefined||f.maximum!==undefined)assert(['number','currency'].includes(f.type)&&(f.minimum===undefined||Number.isFinite(f.minimum))&&(f.maximum===undefined||Number.isFinite(f.maximum))&&(f.minimum===undefined||f.maximum===undefined||f.minimum<=f.maximum),'Invalid numeric bounds.');}};\n`;
+  files['src/automation-schema.ts'] = hasAutomations
+    ? await readFile(new URL('src/automation-schema.ts', root), 'utf8')
+    : `import {assert} from './errors.ts';\nexport const validateAutomations=(definition:any)=>assert(!definition.automations?.length,'Automations are not included in this build.');\n`;
+  files['migrate.ts'] = await readFile(new URL('src/client-migrate.ts', root), 'utf8');
+  if (hasAutomations) {
+    for (const path of [
+      'src/automation-engine.ts',
+      'src/automation-api.ts',
+      'public/features.css',
+      ...(hasWhatsApp ? ['src/connectors.ts'] : []),
+    ])
+      files[path] = await readFile(new URL(path, root), 'utf8');
+    const ui = await readFile(new URL('public/automation-runtime.js', root), 'utf8'),
+      needed = [
+        'mountJobs',
+        'showRunDialog',
+        ...(hasNotifications ? ['mountInbox'] : []),
+        ...(hasWhatsApp ? ['mountConnector'] : []),
+      ];
+    const parts = ui.split(/(?=export async function )/);
+    files['public/automation-runtime.js'] = parts
+      .filter(
+        (part, i) =>
+          i === 0 || needed.some((name) => part.startsWith('export async function ' + name + '(')),
+      )
+      .join('');
+  }
+  // Serialize only selected self-contained validators; source formatting cannot change the build.
+  const entries = p.fieldTypes.map(
+    (type) => `${type}: ${validators[type as keyof typeof validators].toString()}`,
+  );
+  files['src/validators.ts'] =
+    `// Compiled validators: ${p.fieldTypes.join(', ')}\nexport const validators: Record<string, (v: unknown, f?: any) => boolean> = {\n${entries.join(',\n')}\n};\n`;
+  files['app.json'] = JSON.stringify(p.definition, null, 2) + '\n';
+  files['server.ts'] = (await readFile(new URL('src/standalone-template.ts', root), 'utf8'))
+    .replace(
+      '// WORKFLOW_IMPORT',
+      p.workflows.length ? "import { transition } from './src/workflow.ts';" : '',
+    )
+    .replace(
+      '// WORKFLOW_ROUTE',
+      p.workflows.length
+        ? "if(req.method==='POST'&&operation==='transition')return json(res,transition(store,app,model,id,data.workflow,data.transition,data.revision,principal));"
+        : '',
+    );
+  files['server.ts'] = files['server.ts']
+    .replace(
+      '// AUTOMATION_IMPORT',
+      hasAutomations
+        ? `import { AutomationEngine } from './src/automation-engine.ts';\nimport { automationApi } from './src/automation-api.ts';\n${hasWhatsApp ? "import { ConnectorVault } from './src/connectors.ts';" : ''}`
+        : '',
+    )
+    .replace(
+      '// AUTOMATION_SETUP',
+      hasAutomations
+        ? `const vault=${hasWhatsApp ? "await ConnectorVault.open(store,fileURLToPath(new URL('./data/connector-vault.key',import.meta.url)))" : 'null'};\nconst automations=new AutomationEngine(store,${hasWhatsApp ? '(app,action,values,key)=>vault.send(app,action,values,key)' : 'undefined'});automations.start();`
+        : '',
+    )
+    .replace(
+      '// AUTOMATION_ROUTE',
+      hasAutomations
+        ? 'const feature=path.match(/^\\/api\\/(jobs|automation-preview|automation-run|notifications|connectors)(?:\\/([\\w-]+))?$/);if(feature&&await automationApi(automations,auth,vault,identity,app,feature[1],feature[2],req,res))return;'
+        : '',
+    )
+    .replace('// AUTOMATION_STOP', hasAutomations ? 'await automations.stop();' : '');
+  const escapedName = p.definition.name.replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
+  );
+  files['public/index.html'] =
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapedName}</title><link rel="stylesheet" href="/runtime.css"><link rel="stylesheet" href="/app-experience.css"><link rel="stylesheet" href="/auth.css"></head><body><div id="runtime"></div><script type="module" src="/client.js"></script></body></html>`;
+  files['public/index.html'] = files['public/index.html'].replace(
+    '</head>',
+    '<link rel="stylesheet" href="/reports.css">' +
+      (hasAutomations ? '<link rel="stylesheet" href="/features.css">' : '') +
+      '<link rel="stylesheet" href="/forms.css"></head>',
+  );
+  files['public/client.js'] =
+    `import { mountRuntime,request } from './runtime.js';\nimport { ensureAuthenticated,sessionControls,currentUser } from './auth.js';\nimport { mountMembers } from './members.js';\nawait ensureAuthenticated();\nsessionControls(document.body);\nconst definition=await request('/api/definition');\nmountRuntime(document.querySelector('#runtime'),definition,'/api');\nif(currentUser.memberships[definition.id]==='admin'){const section=document.createElement('section');section.style.padding='25px';document.body.append(section);await mountMembers(section,'/api',definition.roles); }\n`;
+  if (hasAutomations) {
+    files['public/client.js'] =
+      `import {mountJobs,showRunDialog${hasNotifications ? ',mountInbox' : ''}${hasWhatsApp ? ',mountConnector' : ''}} from './automation-runtime.js';\n` +
+      files['public/client.js'];
+    files['public/client.js'] +=
+      `const section=()=>{const element=document.createElement('section');element.style.margin='24px';document.body.append(element);return element;};\n${hasNotifications ? "await mountInbox(section(),'/api');" : ''}\nif(currentUser.memberships[definition.id]==='admin'){const jobs=section();await mountJobs(jobs,definition,'/api');${hasWhatsApp ? "await mountConnector(section(),'/api');" : ''}}\n`;
+  }
+  files['public/client.js'] =
+    `import {mountReports} from './reports.js';\n` +
+    files['public/client.js'] +
+    `const reportRoot=document.createElement('section');document.body.append(reportRoot);const role=currentUser.memberships[definition.id],visibleModels=definition.models.filter(m=>definition.roles.find(r=>r.id===role)?.permissions.some(p=>p.model===m.id&&p.read));if(visibleModels.length)mountReports(reportRoot,{...definition,models:visibleModels},'/api');\n`;
+  files['package.json'] = JSON.stringify(
+    {
+      name: 'forma-client-app',
+      version: '1.0.0',
+      private: true,
+      type: 'module',
+      engines: { node: '>=24.11.0' },
+      scripts: { start: 'node server.ts', migrate: 'node migrate.ts' },
+    },
+    null,
+    2,
+  );
+  files['.gitignore'] = 'data/\nnode_modules/\n';
+  files['README.md'] =
+    `# ${p.definition.name}\n\nGenerated by Forma Studio. Node.js 24.11+ required. No npm installation needed.\n\nRun \`npm start\`, then open http://localhost:4318. Set PORT to use another port.\n\nIncludes ${p.definition.models.length} models and ${p.workflows.length} workflows. Dependencies: ${p.dependencies.join(', ') || 'none'}. No builder, presets, sample records, or excluded model definitions are included. Shared CRUD, permission checks, and persistence are required runtime code.\n\n**Authenticated local application:** create the first administrator account on first launch. Passwords are scrypt hashed; sessions use HttpOnly cookies, server-side membership checks, and CSRF verification. No users or credentials are copied from the studio. Add HTTPS, a hosted deployment architecture, backup operations, and reviewed migrations before internet deployment. The server binds to loopback. Audit events are stored in SQLite but this app does not include an audit UI. Data is stored in data/app.sqlite. Existing data is never overwritten on startup; schema changes require a reviewed migration.\n`;
+  files['README.md'] +=
+    `\n## Business module behavior\n\n${p.definition.businessPacks?.length ? 'Included packs: ' + p.definition.businessPacks.map((p) => p.id + ' (' + p.modules.join(', ') + ')').join('; ') + '.' : 'Custom application definition.'} Related-record sums/counts recalculate transactionally and pull their source models into the build. Configured cross-field rules, combined unique keys, record locks and parent-state locks are enforced on the server. Workflow transitions are the only supported way to move controlled states.\n\nPayroll uses configured amounts, leave balances are maintained by HR, and receipt/dispatch documents require separate stock movements. Invoice tax is a configured rate; recorded payments do not transfer money. These modules do not provide statutory payroll, tax filing, double-entry accounting, document upload or employee/supplier self-service portals.\n`;
+  files['README.md'] +=
+    `\n## Updating this app\n\nStop the old server. Keep the data/ directory and its connector-vault.key, if present. Copy the new source bundle over the old source without deleting data/. Run \`npm run migrate\` to preview schema changes, then \`npm run migrate -- --apply\` to back up and apply the same reviewed plan. Required-field defaults can be supplied with \`--defaults path/to/plan.json\`; destructive changes require \`--allow-removal\` in both commands. Field-type or relationship-target changes still require a dedicated conversion migration. A runtime lock prevents concurrent server/migration use. The local schema revision advances when applying; build-manifest.json retains the exported source revision.\n\n## Automations and connectors\n\nThis build includes ${p.definition.automations?.length || 0} enabled automations. Interval schedules run while the server is running and coalesce missed intervals. Jobs preserve ordered progress, local action checkpoints and uncertain external outcomes. Test-mode WhatsApp sends do not contact Meta. Live sending requires per-installation credentials, explicit activation and recipient consent. Tokens are encrypted with data/connector-vault.key and are never included in the export. Back up that key separately with restricted access; a database-only backup cannot replace it. Provider acceptance is not proof of final delivery.\n`;
+  const hashes = Object.fromEntries(
+    Object.entries(files).map(([name, content]) => [
+      name,
+      createHash('sha256').update(content).digest('hex'),
+    ]),
+  );
+  files['build-manifest.json'] = JSON.stringify(
+    {
+      compilerVersion: '0.6.0',
+      definitionRevision: input.revision,
+      models: p.definition.models.map((m) => m.id),
+      workflows: p.workflows,
+      automations: p.definition.automations?.map((a) => a.id) || [],
+      features: {
+        rollups: hasRollups,
+        calculations: hasCalculations,
+        automations: hasAutomations,
+        whatsapp: hasWhatsApp,
+        notifications: hasNotifications,
+      },
+      fieldTypes: p.fieldTypes,
+      dependencies: p.dependencies,
+      excluded: p.excluded,
+      files: hashes,
+    },
+    null,
+    2,
+  );
+  return { ...p, files, bytes: Object.values(files).reduce((n, s) => n + Buffer.byteLength(s), 0) };
+}

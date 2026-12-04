@@ -1,0 +1,462 @@
+import { randomUUID, createHash } from 'node:crypto';
+import type { Store } from './store.ts';
+import type { Definition, Condition, ValueMapping } from './types.ts';
+import type { Principal } from './auth.ts';
+import { actorId, roleOf } from './auth.ts';
+import { assert } from './errors.ts';
+import { matches } from './predicates.ts';
+import { body, json } from './http.ts';
+import { queryRecords } from './data-tools.ts';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+export function setupExperience(store: Store) {
+  store.db.exec(`
+  CREATE TABLE IF NOT EXISTS local_action_runs(app TEXT NOT NULL,actor TEXT NOT NULL,key TEXT NOT NULL,fingerprint TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(app,actor,key));
+  CREATE TABLE IF NOT EXISTS onboarding_progress(app TEXT NOT NULL,user TEXT NOT NULL,step TEXT NOT NULL,done INTEGER NOT NULL,PRIMARY KEY(app,user,step));
+  CREATE TABLE IF NOT EXISTS app_profiles(app TEXT PRIMARY KEY,profile TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY,app TEXT NOT NULL,model TEXT NOT NULL,record TEXT NOT NULL,name TEXT NOT NULL,mime TEXT NOT NULL,size INTEGER NOT NULL,hash TEXT NOT NULL,content BLOB NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,UNIQUE(app,model,record,name,hash),FOREIGN KEY(app,model,record) REFERENCES records(app,model,id) ON DELETE CASCADE);`);
+}
+function readable(d: Definition, actor: string | Principal, id: string) {
+  return !!d.roles
+    .find((r) => r.id === roleOf(actor))
+    ?.permissions.some((p) => p.model === id && p.read);
+}
+export function globalSearch(store: Store, d: Definition, actor: string | Principal, q: string) {
+  assert(
+    typeof q === 'string' && q.trim().length >= 2 && q.length <= 100,
+    'Search needs 2–100 characters.',
+  );
+  const results: any[] = [];
+  let total = 0;
+  for (const m of d.models.filter((m) => m.enabled && readable(d, actor, m.id))) {
+    const page = queryRecords(
+      store,
+      d.id,
+      m.id,
+      actor,
+      new URLSearchParams({ search: q, size: '5' }),
+    );
+    total += page.total;
+    for (const row of page.rows)
+      if (results.length < 30)
+        results.push({
+          model: m.id,
+          modelName: m.name,
+          id: row.id,
+          label: String(row.values[m.fields[0].id] ?? row.id),
+        });
+  }
+  return { results, total };
+}
+function filteredWhere(d: Definition, model: string, c?: Condition) {
+  let sql = 'app=? AND model=?';
+  const args: any[] = [d.id, model];
+  if (c) {
+    const m = d.models.find((m) => m.id === model)!,
+      f = m.fields.find((f) => f.id === c.field)!;
+    const expression = 'json_extract(payload,?)',
+      value =
+        f.type === 'boolean' && ['true', 'false'].includes(c.value)
+          ? Number(c.value === 'true')
+          : c.value;
+    if (c.operator === 'not_empty') {
+      sql += ` AND ${expression} IS NOT NULL AND CAST(${expression} AS TEXT)!=''`;
+      args.push('$.' + c.field, '$.' + c.field);
+    } else if (['eq', 'neq'].includes(c.operator)) {
+      sql += ` AND ${c.operator === 'neq' ? 'COALESCE(CAST(' + expression + " AS TEXT),'')" : 'CAST(' + expression + ' AS TEXT)'} ${c.operator === 'eq' ? '=' : '!='} ?`;
+      args.push('$.' + c.field, String(value));
+    } else {
+      sql += ` AND ${expression} ${{ gt: '>', gte: '>=', lt: '<', lte: '<=' }[c.operator]} ?`;
+      args.push('$.' + c.field, Number(value));
+    }
+  }
+  return { sql, args };
+}
+export function pageData(store: Store, d: Definition, actor: string | Principal, id: string) {
+  const page = d.pages?.find((p) => p.id === id);
+  assert(page && page.roles.includes(roleOf(actor)), 'Page is not available to this role.', 403);
+  return {
+    ...page,
+    widgets: page.widgets
+      .filter((w) => w.kind === 'text' || readable(d, actor, w.model!))
+      .map((w) => {
+        if (w.kind === 'text') return w;
+        const { sql, args } = filteredWhere(d, w.model!, w.filter);
+        if (w.kind === 'list') {
+          const m = d.models.find((m) => m.id === w.model)!;
+          return {
+            ...w,
+            rows: store.db
+              .prepare(`SELECT * FROM records WHERE ${sql} ORDER BY created DESC,id LIMIT 5`)
+              .all(...args)
+              .map((r) => {
+                const row = store.decode(r);
+                return { id: row.id, label: String(row.values[m.fields[0].id] ?? row.id) };
+              }),
+          };
+        }
+        const metric = w.metric || 'count',
+          aggregate =
+            metric === 'count' ? 'COUNT(*)' : metric.toUpperCase() + '(json_extract(payload,?))',
+          aggregateArgs = metric === 'count' ? [] : ['$.' + w.field];
+        if (w.kind === 'metric')
+          return {
+            ...w,
+            value:
+              store.db
+                .prepare(`SELECT ${aggregate} AS value FROM records WHERE ${sql}`)
+                .get(...aggregateArgs, ...args)!.value ?? 0,
+          };
+        return {
+          ...w,
+          rows: store.db
+            .prepare(
+              `SELECT COALESCE(CAST(json_extract(payload,?) AS TEXT),'(empty)') AS label,${aggregate} AS value FROM records WHERE ${sql} GROUP BY label ORDER BY value DESC,label LIMIT 100`,
+            )
+            .all('$.' + w.group, ...aggregateArgs, ...args),
+        };
+      }),
+  };
+}
+const mapValues = (values: ValueMapping[], row: any, target: any = row) =>
+  Object.fromEntries(
+    values.map((v) => {
+      let value =
+        v.source === '$record'
+          ? row.id
+          : v.source === '$today'
+            ? new Date().toISOString().slice(0, 10)
+            : v.source
+              ? (row.values[v.source] ?? null)
+              : v.value;
+      if (v.operation && v.operation !== 'set') {
+        const before = target.values[v.field];
+        assert(
+          typeof before === 'number' && typeof value === 'number' && Number.isFinite(value),
+          'Arithmetic actions need numeric source and target values.',
+          422,
+        );
+        value = v.operation === 'add' ? before + value : before - value;
+      }
+      return [v.field, value];
+    }),
+  );
+export function runRecordAction(
+  store: Store,
+  d: Definition,
+  model: string,
+  record: string,
+  actor: string | Principal,
+  input: any,
+  automatic = false,
+) {
+  return store.transaction(() => {
+    const action = d.recordActions?.find((a) => a.id === input.action && a.model === model);
+    assert(
+      action && action.roles.includes(roleOf(actor)),
+      'Action is not available to this role.',
+      403,
+    );
+    assert(
+      automatic
+        ? action.trigger && action.trigger !== 'manual'
+        : !action.trigger || action.trigger === 'manual',
+      'This action is configured for a different trigger.',
+      403,
+    );
+    store.authorize(d, model, actor, 'read');
+    assert(
+      typeof input.key === 'string' &&
+        /^[a-zA-Z0-9_-]{8,100}$/.test(input.key) &&
+        Number.isInteger(input.revision),
+      'A request key and record revision are required.',
+    );
+    for (const step of action.steps)
+      store.authorize(
+        d,
+        step.type === 'update' ? model : step.model,
+        actor,
+        step.type === 'create' ? 'create' : 'update',
+      );
+    const fingerprint = createHash('sha256')
+        .update(
+          JSON.stringify({
+            action: action.id,
+            model,
+            record,
+            revision: input.revision,
+            definition: d.revision,
+          }),
+        )
+        .digest('hex'),
+      previous = store.db
+        .prepare('SELECT * FROM local_action_runs WHERE app=? AND actor=? AND key=?')
+        .get(d.id, actorId(actor), input.key);
+    if (previous) {
+      assert(
+        previous.fingerprint === fingerprint,
+        'This request key was already used for a different action.',
+        409,
+      );
+      return JSON.parse(previous.result as string);
+    }
+    let source = store.get(d.id, model, record);
+    assert(
+      source.revision === input.revision,
+      'Record changed. Reopen it before running the action.',
+      409,
+    );
+    if (action.condition)
+      assert(
+        matches(action.condition, source.values[action.condition.field]),
+        'Action condition was not met.',
+        422,
+      );
+    const internal: Principal =
+      typeof actor === 'string'
+        ? { role: actor, userId: actor, automation: true, origin: input.key }
+        : { ...actor, automation: true, origin: input.key };
+    const created: any[] = [];
+    for (const step of action.steps) {
+      source = store.get(d.id, model, record);
+      const target =
+          step.type === 'update_related'
+            ? store.get(d.id, step.model, String(source.values[step.relation] || ''))
+            : source,
+        values = mapValues(step.values, source, target);
+      if (step.type === 'update')
+        store.update(d.id, model, record, values, source.revision, internal);
+      else if (step.type === 'update_related')
+        store.update(d.id, step.model, target.id, values, target.revision, internal);
+      else {
+        values[step.relation] = record;
+        const row = store.create(d.id, step.model, values, internal);
+        created.push({ model: step.model, id: row.id });
+      }
+    }
+    const result = { record: store.get(d.id, model, record), created };
+    store.db
+      .prepare('INSERT INTO local_action_runs VALUES (?,?,?,?,?)')
+      .run(d.id, actorId(actor), input.key, fingerprint, JSON.stringify(result));
+    store.audit(d.id, actor, 'action.executed', model, record, { action: action.id, created });
+    return result;
+  });
+}
+export async function experienceApi(
+  store: Store,
+  d: Definition,
+  actor: Principal,
+  resource: string,
+  model: string | undefined,
+  id: string | undefined,
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+) {
+  if (!['search', 'pages', 'record-actions', 'onboarding', 'files'].includes(resource))
+    return false;
+  if (resource === 'search') {
+    assert(req.method === 'GET', 'Method not allowed.', 405);
+    json(res, globalSearch(store, d, actor, url.searchParams.get('q') || ''));
+    return true;
+  }
+  if (resource === 'pages') {
+    assert(req.method === 'GET' && model, 'Choose a page.');
+    json(res, pageData(store, d, actor, model));
+    return true;
+  }
+  if (resource === 'record-actions') {
+    assert(req.method === 'POST' && model && id, 'Choose a record action.');
+    json(res, runRecordAction(store, d, model, id, actor, await body(req)));
+    return true;
+  }
+  if (resource === 'onboarding') {
+    if (req.method === 'GET') {
+      const profile = store.db.prepare('SELECT profile FROM app_profiles WHERE app=?').get(d.id);
+      json(res, {
+        profile: profile ? JSON.parse(profile.profile as string) : {},
+        completed: store.db
+          .prepare('SELECT step FROM onboarding_progress WHERE app=? AND user=? AND done=1')
+          .all(d.id, actor.userId)
+          .map((r) => r.step),
+      });
+    } else {
+      assert(req.method === 'POST', 'Method not allowed.', 405);
+      const input = await body(req);
+      if (input.profile) {
+        assert(actor.role === 'admin', 'Administrator access required.', 403);
+        const profile = input.profile;
+        assert(
+          profile &&
+            typeof profile === 'object' &&
+            !Array.isArray(profile) &&
+            Object.keys(profile).every((k) =>
+              ['company', 'address', 'email', 'currency', 'timezone'].includes(k),
+            ) &&
+            Object.values(profile).every((v) => typeof v === 'string' && v.length <= 500),
+          'Invalid company profile.',
+        );
+        store.db
+          .prepare(
+            'INSERT INTO app_profiles VALUES (?,?) ON CONFLICT(app) DO UPDATE SET profile=excluded.profile',
+          )
+          .run(d.id, JSON.stringify(profile));
+        store.audit(d.id, actor, 'profile.updated', null, null, {});
+      } else {
+        assert(
+          d.onboarding?.steps.some(
+            (s) => s.id === input.step && (!s.model || readable(d, actor, s.model)),
+          ) && typeof input.done === 'boolean',
+          'Choose an available onboarding step.',
+        );
+        store.db
+          .prepare(
+            'INSERT INTO onboarding_progress VALUES (?,?,?,?) ON CONFLICT(app,user,step) DO UPDATE SET done=excluded.done',
+          )
+          .run(d.id, actor.userId, input.step, Number(input.done));
+      }
+      json(res, { ok: true });
+    }
+    return true;
+  }
+  assert(model && id, 'Choose an attachment record.');
+  store.authorize(d, model, actor, 'read');
+  store.get(d.id, model, id);
+  assert(
+    d.models.find((m) => m.id === model)?.attachments,
+    'Attachments are not enabled for this form.',
+    404,
+  );
+  if (req.method === 'GET') {
+    const download = url.searchParams.get('download');
+    if (!download) {
+      json(
+        res,
+        store.db
+          .prepare(
+            'SELECT id,name,mime,size,at FROM attachments WHERE app=? AND model=? AND record=? ORDER BY at',
+          )
+          .all(d.id, model, id),
+      );
+      return true;
+    }
+    const file = store.db
+      .prepare('SELECT * FROM attachments WHERE app=? AND model=? AND record=? AND id=?')
+      .get(d.id, model, id, download);
+    assert(file, 'File not found.', 404);
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="attachment"; filename*=UTF-8''${encodeURIComponent(String(file.name))}`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(Buffer.from(file.content as Uint8Array));
+    return true;
+  }
+  store.authorize(d, model, actor, 'update');
+  const input = await body(req);
+  if (req.method === 'DELETE') {
+    assert(typeof input.file === 'string', 'Choose a file.');
+    const file = store.db
+      .prepare('SELECT id FROM attachments WHERE app=? AND model=? AND record=? AND id=?')
+      .get(d.id, model, id, input.file);
+    assert(file, 'File not found.', 404);
+    store.transaction(() => {
+      store.db.prepare('DELETE FROM attachments WHERE id=?').run(input.file);
+      store.audit(d.id, actor, 'file.deleted', model, id, { file: input.file });
+    });
+    json(res, { ok: true });
+    return true;
+  }
+  assert(req.method === 'POST', 'Method not allowed.', 405);
+  assert(
+    typeof input.name === 'string' &&
+      input.name.length > 0 &&
+      input.name.length <= 200 &&
+      !/[\x00-\x1f\/\\]/.test(input.name) &&
+      typeof input.content === 'string' &&
+      input.content.length <= 700000 &&
+      /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(input.content),
+    'Choose a valid file of at most 500 KB.',
+  );
+  const content = Buffer.from(input.content, 'base64');
+  assert(content.length > 0 && content.length <= 500000, 'Maximum attachment size is 500 KB.');
+  const hash = createHash('sha256').update(content).digest('hex');
+  const file = store.transaction(() => {
+    const existing = store.db
+      .prepare(
+        'SELECT id,name,size FROM attachments WHERE app=? AND model=? AND record=? AND name=? AND hash=?',
+      )
+      .get(d.id, model, id, input.name, hash);
+    if (existing) return existing;
+    const used = Number(
+      store.db
+        .prepare('SELECT COALESCE(SUM(size),0) AS size FROM attachments WHERE app=?')
+        .get(d.id)!.size,
+    );
+    assert(
+      used + content.length <= 25000000,
+      'This app has reached its 25 MB attachment limit.',
+      413,
+    );
+    const fileId = randomUUID();
+    store.db
+      .prepare('INSERT INTO attachments VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+      .run(
+        fileId,
+        d.id,
+        model,
+        id,
+        input.name,
+        'application/octet-stream',
+        content.length,
+        hash,
+        content,
+        actor.userId,
+        new Date().toISOString(),
+      );
+    store.audit(d.id, actor, 'file.uploaded', model, id, {
+      file: fileId,
+      name: input.name,
+      size: content.length,
+    });
+    return { id: fileId, name: input.name, size: content.length };
+  });
+  json(res, file, 201);
+  return true;
+}
+
+export function installLocalTriggers(store: Store) {
+  const previous = store.onEvent;
+  store.onEvent = (app, model, row, event, actor) => {
+    if (typeof actor !== 'string' && actor.automation) {
+      previous?.(app, model, row, event, actor);
+      return;
+    }
+    const d = store.definition(app);
+    for (const a of d.recordActions || []) {
+      const current = store.get(app, model, row.id);
+      if (
+        a.model !== model ||
+        a.trigger !== event ||
+        !a.roles.includes(roleOf(actor)) ||
+        (a.condition && !matches(a.condition, current.values[a.condition.field]))
+      )
+        continue;
+      const key =
+        'event_' +
+        createHash('sha256')
+          .update([app, a.id, row.id, row.revision, event].join(':'))
+          .digest('hex');
+      runRecordAction(
+        store,
+        d,
+        model,
+        row.id,
+        actor,
+        { action: a.id, key, revision: current.revision },
+        true,
+      );
+    }
+    previous?.(app, model, store.get(app, model, row.id), event, actor);
+  };
+}

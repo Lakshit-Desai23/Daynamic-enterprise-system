@@ -1,0 +1,442 @@
+import { matches } from './predicates.ts';
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+import { assert } from './errors.ts';
+import { roleOf, actorId } from './auth.ts';
+import type { Principal } from './auth.ts';
+import { validators } from './validators.ts';
+import { rejectComputedInput } from './formulas.ts';
+import { calculateRecord, refreshRollups, rollupOrder } from './rollups.ts';
+import { checkRecordRules, checkRecordLock, checkReferenceLocks } from './record-policies.ts';
+import type { Definition, Model, RecordRow } from './types.ts';
+
+export class Store {
+  db: DatabaseSync;
+  depth = 0;
+  savepoint = 0;
+  onEvent?: (
+    app: string,
+    model: string,
+    row: RecordRow,
+    event: string,
+    actor: string | Principal,
+  ) => void;
+  constructor(path = ':memory:') {
+    this.db = new DatabaseSync(path);
+    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
+      CREATE TABLE IF NOT EXISTS apps (id TEXT PRIMARY KEY, definition TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS records (app TEXT NOT NULL REFERENCES apps(id), model TEXT NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, revision INTEGER NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(app, model, id));
+      CREATE INDEX IF NOT EXISTS records_scope ON records(app, model);
+      CREATE TABLE IF NOT EXISTS record_origins (app TEXT NOT NULL,model TEXT NOT NULL,record TEXT NOT NULL,origin TEXT NOT NULL,revision INTEGER NOT NULL,PRIMARY KEY(app,model,record),FOREIGN KEY(app,model,record) REFERENCES records(app,model,id) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS workflow_votes (app TEXT NOT NULL,model TEXT NOT NULL,record TEXT NOT NULL,workflow TEXT NOT NULL,transition TEXT NOT NULL,schema INTEGER NOT NULL,revision INTEGER NOT NULL,user TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(app,record,workflow,transition,schema,revision,user),FOREIGN KEY(app,model,record) REFERENCES records(app,model,id) ON DELETE CASCADE);
+      CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, app TEXT NOT NULL, actor TEXT NOT NULL, event TEXT NOT NULL, model TEXT, record TEXT, detail TEXT NOT NULL, at TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS definition_versions (app TEXT NOT NULL, revision INTEGER NOT NULL, definition TEXT NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(app,revision));
+      CREATE TABLE IF NOT EXISTS releases (id TEXT PRIMARY KEY, app TEXT NOT NULL, revision INTEGER NOT NULL, models TEXT NOT NULL, hash TEXT NOT NULL, archive BLOB NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL);`);
+    this.db.exec(
+      "INSERT OR IGNORE INTO definition_versions SELECT id,json_extract(definition,'$.revision'),definition,'legacy',strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM apps",
+    );
+  }
+  close() {
+    this.db.close();
+  }
+  transaction<T>(fn: () => T): T {
+    const nested = this.depth > 0,
+      name = 'tx_' + ++this.savepoint;
+    this.db.exec(nested ? 'SAVEPOINT ' + name : 'BEGIN IMMEDIATE');
+    this.depth++;
+    try {
+      const result = fn();
+      this.db.exec(nested ? 'RELEASE SAVEPOINT ' + name : 'COMMIT');
+      return result;
+    } catch (error) {
+      this.db.exec(nested ? 'ROLLBACK TO SAVEPOINT ' + name : 'ROLLBACK');
+      if (nested) this.db.exec('RELEASE SAVEPOINT ' + name);
+      throw error;
+    } finally {
+      this.depth--;
+    }
+  }
+  apps(): Definition[] {
+    return this.db
+      .prepare('SELECT definition FROM apps ORDER BY rowid')
+      .all()
+      .map((r) => JSON.parse(r.definition as string));
+  }
+  definition(id: string): Definition {
+    const row = this.db.prepare('SELECT definition FROM apps WHERE id = ?').get(id);
+    assert(row, 'Application not found.', 404);
+    return JSON.parse(row.definition as string);
+  }
+  addApp(d: Definition) {
+    this.db.prepare('INSERT INTO apps (id, definition) VALUES (?, ?)').run(d.id, JSON.stringify(d));
+    this.version(d, 'admin');
+    this.audit(d.id, 'admin', 'app.created', null, null, { name: d.name });
+  }
+  version(d: Definition, actor: string | Principal) {
+    this.db
+      .prepare('INSERT INTO definition_versions VALUES (?,?,?,?,?)')
+      .run(d.id, d.revision, JSON.stringify(d), actorId(actor), new Date().toISOString());
+  }
+  history(app: string) {
+    return this.db
+      .prepare(
+        'SELECT revision,actor,at FROM definition_versions WHERE app=? ORDER BY revision DESC LIMIT 100',
+      )
+      .all(app);
+  }
+  snapshot(app: string, revision: number): Definition {
+    const row = this.db
+      .prepare('SELECT definition FROM definition_versions WHERE app=? AND revision=?')
+      .get(app, revision);
+    assert(row, 'Version not found.', 404);
+    return JSON.parse(row.definition as string);
+  }
+  audit(
+    app: string,
+    actor: string | Principal,
+    event: string,
+    model: string | null,
+    record: string | null,
+    detail: unknown,
+  ) {
+    this.db
+      .prepare(
+        'INSERT INTO audit (app, actor, event, model, record, detail, at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        app,
+        actorId(actor),
+        event,
+        model,
+        record,
+        JSON.stringify(detail),
+        new Date().toISOString(),
+      );
+  }
+  activity(app: string) {
+    return this.db
+      .prepare('SELECT * FROM audit WHERE app = ? ORDER BY id DESC LIMIT 100')
+      .all(app)
+      .map((r) => ({ ...r, detail: JSON.parse(r.detail as string) }));
+  }
+  saveDefinition(
+    next: Definition,
+    expected: number,
+    identity: string | Principal = 'admin',
+  ): Definition {
+    return this.transaction(() => {
+      const old = this.definition(next.id);
+      assert(
+        old.revision === expected && next.revision === expected,
+        'The app changed in another window. Reload before saving.',
+        409,
+      );
+      const order = rollupOrder(next);
+      for (const model of old.models.toSorted(
+        (a, b) => order.indexOf(a.id) - order.indexOf(b.id),
+      )) {
+        const records = this.rawList(old.id, model.id);
+        if (!records.length) continue;
+        const replacement = next.models.find((m) => m.id === model.id);
+        assert(replacement, `Delete ${model.name} records before removing the model.`, 409);
+        for (const field of model.fields) {
+          const newField = replacement.fields.find((f) => f.id === field.id);
+          assert(
+            newField && field.type === newField.type && field.relation === newField.relation,
+            `Data exists in ${model.name}. Removing fields or changing their type/relationship requires a migration.`,
+            409,
+          );
+        }
+        for (const row of records) {
+          const values = calculateRecord(this, next, replacement, row.values, row.id);
+          this.validate(next, replacement, values, row.id);
+          if (JSON.stringify(values) !== JSON.stringify(row.values))
+            this.db
+              .prepare(
+                'UPDATE records SET payload=?,revision=revision+1,updated=? WHERE app=? AND model=? AND id=?',
+              )
+              .run(JSON.stringify(values), new Date().toISOString(), old.id, model.id, row.id);
+        }
+      }
+      next.revision = expected + 1;
+      this.db
+        .prepare('UPDATE apps SET definition = ? WHERE id = ?')
+        .run(JSON.stringify(next), next.id);
+      this.version(next, identity);
+      this.audit(next.id, identity, 'definition.saved', null, null, { revision: next.revision });
+      return next;
+    });
+  }
+  model(d: Definition, id: string): Model {
+    const m = d.models.find((m) => m.id === id);
+    assert(m, 'Model not found.', 404);
+    return m;
+  }
+  authorize(
+    d: Definition,
+    model: string,
+    actor: string | Principal,
+    action: 'read' | 'create' | 'update' | 'delete',
+  ) {
+    const role = d.roles.find((r) => r.id === roleOf(actor));
+    assert(
+      role?.permissions.some((p) => p.model === model && p[action]),
+      'Your role does not have permission for this action.',
+      403,
+    );
+  }
+  rawList(app: string, model: string): RecordRow[] {
+    return this.db
+      .prepare('SELECT * FROM records WHERE app = ? AND model = ? ORDER BY created DESC, id')
+      .all(app, model)
+      .map((row) => this.decode(row));
+  }
+  decode(row: any): RecordRow {
+    return {
+      id: row.id,
+      model: row.model,
+      values: JSON.parse(row.payload),
+      revision: row.revision,
+      createdAt: row.created,
+      updatedAt: row.updated,
+    };
+  }
+  get(app: string, model: string, id: string): RecordRow {
+    const row = this.db
+      .prepare('SELECT * FROM records WHERE app = ? AND model = ? AND id = ?')
+      .get(app, model, id);
+    assert(row, 'Record not found.', 404);
+    return this.decode(row);
+  }
+  list(app: string, model: string, actor: string | Principal): RecordRow[] {
+    const d = this.definition(app);
+    this.model(d, model);
+    this.authorize(d, model, actor, 'read');
+    return this.rawList(app, model);
+  }
+  validate(d: Definition, m: Model, values: Record<string, unknown>, id?: string) {
+    assert(
+      values && typeof values === 'object' && !Array.isArray(values),
+      'Field values must be an object.',
+    );
+    assert(
+      Object.keys(values).every((key) => m.fields.some((f) => f.id === key)),
+      'Record contains an unknown field.',
+    );
+    checkRecordRules(m, values);
+    for (const keys of m.uniqueTogether || []) {
+      if (keys.some((k) => values[k] === undefined || values[k] === null || values[k] === ''))
+        continue;
+      const match = this.db
+        .prepare(
+          'SELECT id FROM records WHERE app=? AND model=? AND id!=? AND ' +
+            keys.map(() => 'json_extract(payload,?)=?').join(' AND ') +
+            ' LIMIT 1',
+        )
+        .get(
+          d.id,
+          m.id,
+          id ?? '',
+          ...keys.flatMap((k) => [
+            '$.' + k,
+            typeof values[k] === 'boolean' ? Number(values[k]) : (values[k] as string | number),
+          ]),
+        );
+      assert(
+        !match,
+        `${m.name}: ${keys.map((k) => m.fields.find((f) => f.id === k)!.name).join(' + ')} must be unique.`,
+        409,
+      );
+    }
+    for (const f of m.fields) {
+      const v = values[f.id];
+      const empty = v === undefined || v === null || v === '';
+      assert(
+        !f.required || (f.showWhen && !matches(f.showWhen, values[f.showWhen.field])) || !empty,
+        `${f.name} is required.`,
+      );
+      if (empty) continue;
+      assert(validators[f.type](v, f), `${f.name} must be a valid ${f.type}.`);
+      if (typeof v === 'number') {
+        assert(
+          f.minimum === undefined || v >= f.minimum,
+          `${f.name} must be at least ${f.minimum}.`,
+        );
+        assert(
+          f.maximum === undefined || v <= f.maximum,
+          `${f.name} must be at most ${f.maximum}.`,
+        );
+      }
+      if (f.type === 'relation')
+        assert(
+          this.db
+            .prepare('SELECT 1 FROM records WHERE app = ? AND model = ? AND id = ?')
+            .get(d.id, f.relation!, v as string),
+          `${f.name}: related record does not exist.`,
+        );
+      if (f.unique) {
+        const match = this.db
+          .prepare(
+            'SELECT id FROM records WHERE app = ? AND model = ? AND json_extract(payload, ?) = ? AND id != ? LIMIT 1',
+          )
+          .get(
+            d.id,
+            m.id,
+            `$.${f.id}`,
+            typeof v === 'boolean' ? Number(v) : (v as string | number),
+            id ?? '',
+          );
+        assert(!match, `${f.name} must be unique.`, 409);
+      }
+    }
+  }
+  create(
+    app: string,
+    model: string,
+    values: Record<string, unknown>,
+    actor: string | Principal,
+    seed = false,
+  ): RecordRow {
+    return this.transaction(() => {
+      assert(
+        values && typeof values === 'object' && !Array.isArray(values),
+        'Field values must be an object.',
+      );
+      const d = this.definition(app);
+      const m = this.model(d, model);
+      this.authorize(d, model, actor, 'create');
+      rejectComputedInput(m, values);
+      let data = structuredClone(values);
+      for (const w of d.workflows.filter((w) => w.enabled && w.model === model)) {
+        assert(
+          seed ||
+            data[w.field] === undefined ||
+            data[w.field] === '' ||
+            data[w.field] === w.initial,
+          `New ${m.name} records must start in ${w.initial}.`,
+        );
+        data[w.field] = seed && data[w.field] ? data[w.field] : w.initial;
+      }
+      checkReferenceLocks(this, d, m, data);
+      data = calculateRecord(this, d, m, data);
+      this.validate(d, m, data);
+      const id = randomUUID(),
+        at = new Date().toISOString();
+      this.db
+        .prepare('INSERT INTO records VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(app, model, id, JSON.stringify(data), 1, at, at);
+      this.audit(app, actor, 'record.created', model, id, { fields: Object.keys(data) });
+      const row = this.get(app, model, id);
+      refreshRollups(this, d, model, null, row, actor);
+      this.onEvent?.(app, model, row, 'created', actor);
+      return this.get(app, model, id);
+    });
+  }
+  update(
+    app: string,
+    model: string,
+    id: string,
+    values: Record<string, unknown>,
+    expected: number,
+    actor: string | Principal,
+  ): RecordRow {
+    assert(
+      values && typeof values === 'object' && !Array.isArray(values),
+      'Field values must be an object.',
+    );
+    return this.mutate(app, model, id, expected, actor, (row, d) => {
+      rejectComputedInput(this.model(d, model), values);
+      for (const w of d.workflows.filter((w) => w.enabled && w.model === model))
+        assert(
+          values[w.field] === undefined || values[w.field] === row.values[w.field],
+          'Use a workflow transition to change the state.',
+        );
+      return {
+        values: { ...row.values, ...values },
+        event: 'record.updated',
+        detail: { fields: Object.keys(values) },
+      };
+    });
+  }
+  mutate(
+    app: string,
+    model: string,
+    id: string,
+    expected: number,
+    actor: string | Principal,
+    mutation: (
+      row: RecordRow,
+      d: Definition,
+    ) => { values: Record<string, unknown>; event: string; detail: unknown },
+    allowStateTransition = false,
+  ): RecordRow {
+    return this.transaction(() => {
+      const d = this.definition(app);
+      const m = this.model(d, model);
+      this.authorize(d, model, actor, 'update');
+      const row = this.get(app, model, id);
+      assert(
+        row.revision === expected,
+        'This record was updated elsewhere. Refresh and try again.',
+        409,
+      );
+      checkRecordLock(this, d, m, row.values, allowStateTransition);
+      const result = mutation(row, d);
+      checkReferenceLocks(this, d, m, result.values);
+      result.values = calculateRecord(this, d, m, result.values, id);
+      this.validate(d, m, result.values, id);
+      this.db
+        .prepare(
+          'UPDATE records SET payload = ?, revision = revision + 1, updated = ? WHERE app = ? AND model = ? AND id = ?',
+        )
+        .run(JSON.stringify(result.values), new Date().toISOString(), app, model, id);
+      if (typeof actor !== 'string' && actor.automation && actor.origin)
+        this.db
+          .prepare(
+            'INSERT INTO record_origins VALUES (?,?,?,?,?) ON CONFLICT(app,model,record) DO UPDATE SET origin=excluded.origin,revision=excluded.revision',
+          )
+          .run(app, model, id, actor.origin, row.revision + 1);
+      else
+        this.db
+          .prepare('DELETE FROM record_origins WHERE app=? AND model=? AND record=?')
+          .run(app, model, id);
+      this.audit(app, actor, result.event, model, id, result.detail);
+      const updated = this.get(app, model, id);
+      refreshRollups(this, d, model, row, updated, actor);
+      this.onEvent?.(
+        app,
+        model,
+        updated,
+        result.event === 'workflow.transition' ? 'transition' : 'updated',
+        actor,
+      );
+      return this.get(app, model, id);
+    });
+  }
+  delete(app: string, model: string, id: string, expected: number, actor: string | Principal) {
+    this.transaction(() => {
+      const d = this.definition(app);
+      const target = this.model(d, model);
+      this.authorize(d, model, actor, 'delete');
+      const row = this.get(app, model, id);
+      assert(row.revision === expected, 'Record changed. Refresh first.', 409);
+      checkRecordLock(this, d, target, row.values);
+      for (const m of d.models)
+        for (const f of m.fields.filter((f) => f.type === 'relation' && f.relation === model))
+          assert(
+            !this.db
+              .prepare(
+                'SELECT 1 FROM records WHERE app = ? AND model = ? AND json_extract(payload, ?) = ? LIMIT 1',
+              )
+              .get(app, m.id, `$.${f.id}`, id),
+            `This record is used by ${m.name}. Remove that reference first.`,
+            409,
+          );
+      this.db
+        .prepare('DELETE FROM records WHERE app = ? AND model = ? AND id = ?')
+        .run(app, model, id);
+      this.audit(app, actor, 'record.deleted', model, id, { revision: row.revision });
+      refreshRollups(this, d, model, row, null, actor);
+    });
+  }
+}

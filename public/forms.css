@@ -1,0 +1,459 @@
+/* Shared controls and dialog structure across Studio and exported apps. */
+:root {
+  --form-ink: #284335;
+  --form-muted: #62786a;
+  --form-border: #d5e2d9;
+  --form-surface: #f7faf7;
+}
+:is(#modal, .feature-dialog, .account-dialog, .rt-dialog) {
+  box-sizing: border-box;
+  max-width: 94vw;
+  max-height: 90dvh;
+  padding: 0;
+  border: 1px solid var(--form-border);
+  border-radius: 18px;
+  background: #fff;
+  color: var(--form-ink);
+  box-shadow: 0 28px 90px #163a2930;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font:
+    14px 'Segoe UI',
+    system-ui,
+    sans-serif;
+}
+.feature-dialog,
+.account-dialog.automation-rule-dialog {
+  width: min(780px, 94vw);
+}
+.account-dialog {
+  width: min(520px, 94vw);
+}
+:is(#modal, .feature-dialog, .account-dialog, .rt-dialog)::backdrop {
+  background: #122d2566;
+  backdrop-filter: blur(4px);
+}
+:is(.feature-dialog, .account-dialog) > form {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+:is(#modal, .feature-dialog, .account-dialog, .rt-dialog) form > header,
+.rt-dialog > header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 23px 26px;
+  border-bottom: 1px solid #e2ebe4;
+  background: #f3f8f4;
+}
+:is(.feature-dialog, .account-dialog) > form > h2 {
+  margin: 0 0 24px;
+  padding: 24px 26px;
+  background: #f3f8f4;
+  border-bottom: 1px solid #e2ebe4;
+}
+:is(#modal, .feature-dialog, .account-dialog) h2 {
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.5px;
+  color: var(--form-ink);
+}
+:is(#modal, .feature-dialog, .account-dialog) form > header h2 {
+  margin: 5px 0 0;
+}
+:is(#modal, .feature-dialog, .account-dialog) form > header small {
+  font-size: 10px;
+  letter-spacing: 1.3px;
+  color: var(--form-muted);
+}
+.feature-dialog :is([data-body], .dialog-body),
+#modal .modal-fields {
+  padding: 24px 26px;
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+:is(.feature-dialog, .account-dialog)
+  > form
+  > :is(
+    label,
+    fieldset,
+    p,
+    section,
+    .feature-form-grid,
+    .automation-actions,
+    div:not(.dialog-body):not([data-body])
+  ) {
+  margin: 0 26px 20px;
+  min-width: 0;
+}
+:is(.feature-dialog, .account-dialog) > form > header + label {
+  margin-top: 22px;
+}
+:is(.feature-dialog, .account-dialog) > form > .feature-form-grid {
+  margin-top: 22px;
+}
+:is(
+    #modal,
+    .feature-dialog,
+    .account-dialog,
+    .feature-panel,
+    .designer-controls,
+    .migration-form,
+    .pack-panel,
+    .client-report
+  )
+  label:not(.feature-check):not(.check-label):not(.pack-module):not(.rt-file-import) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #496252;
+  min-width: 0;
+}
+:is(#modal, .feature-dialog, .account-dialog) :is(.dialog-body, [data-body], .modal-fields) label {
+  margin: 0;
+}
+:is(
+    #modal,
+    .feature-dialog,
+    .account-dialog,
+    .feature-panel,
+    .designer-controls,
+    .migration-form,
+    .pack-panel,
+    .client-report,
+    .rt-dialog
+  )
+  :is(input, select, textarea):not([type='checkbox']):not([type='radio']):not([type='color']):not(
+    [type='range']
+  ):not([type='file']):not([type='hidden']) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 43px;
+  border: 1px solid #cfddd3;
+  border-radius: 9px;
+  background: #fbfdfb;
+  color: #263e32;
+  padding: 10px 12px;
+  font:
+    400 13px 'Segoe UI',
+    system-ui,
+    sans-serif;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+:is(
+    #modal,
+    .feature-dialog,
+    .account-dialog,
+    .feature-panel,
+    .designer-controls,
+    .migration-form,
+    .pack-panel,
+    .client-report,
+    .rt-dialog
+  )
+  textarea {
+  min-height: 96px;
+  resize: vertical;
+  line-height: 1.6;
+}
+:is(
+    #modal,
+    .feature-dialog,
+    .account-dialog,
+    .feature-panel,
+    .designer-controls,
+    .migration-form,
+    .pack-panel,
+    .client-report,
+    .rt-dialog
+  )
+  :is(input, select, textarea):focus-visible {
+  outline: 2px solid #88b99d;
+  outline-offset: 2px;
+  border-color: #448565;
+  box-shadow: 0 0 0 4px #176b520c;
+}
+:is(#modal, .feature-dialog, .account-dialog, .rt-dialog) :is(input, select, textarea):disabled {
+  background: #eff3ef;
+  color: #738378;
+  cursor: not-allowed;
+}
+:is(#modal, .feature-dialog, .account-dialog) :is(.feature-check, .check-label) {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.55;
+  color: #496252;
+}
+:is(#modal, .feature-dialog, .account-dialog, .feature-panel)
+  :is(input[type='checkbox'], input[type='radio']) {
+  width: 17px;
+  height: 17px;
+  min-height: 0;
+  margin: 2px 0 0;
+  accent-color: var(--client-primary, #176b52);
+  flex: 0 0 17px;
+}
+:is(#modal, .feature-dialog, .account-dialog) fieldset {
+  margin: 0;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #dfe8e1;
+  border-radius: 12px;
+  background: var(--form-surface);
+}
+:is(#modal, .feature-dialog, .account-dialog) fieldset > label + label {
+  margin-top: 10px;
+}
+:is(#modal, .feature-dialog, .account-dialog) legend {
+  padding: 0 7px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #496252;
+}
+.feature-dialog fieldset {
+  display: block;
+}
+.feature-dialog .pack-review {
+  padding: 17px;
+  border: 1px solid #dfe8e1;
+  border-radius: 12px;
+  background: var(--form-surface);
+  min-width: 0;
+}
+.feature-dialog details.pack-review {
+  display: block;
+}
+.feature-dialog details.pack-review > summary {
+  cursor: pointer;
+  font-weight: 650;
+  font-size: 13px;
+  line-height: 1.6;
+  list-style-position: inside;
+}
+.feature-dialog details[open].pack-review > summary {
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e0e9e1;
+}
+.feature-dialog details.pack-review > .feature-check {
+  margin: 13px 0;
+  flex-wrap: wrap;
+}
+.feature-dialog details.pack-review > .feature-check small {
+  width: 100%;
+  padding-left: 27px;
+  font-weight: 400;
+  color: var(--form-muted);
+}
+:is(#modal, .feature-dialog, .account-dialog) :is(.form-grid, .feature-form-grid) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+:is(#modal, .feature-dialog, .account-dialog) :is(.form-grid, .feature-form-grid) > label {
+  margin: 0;
+}
+:is(.feature-dialog, .account-dialog) button {
+  min-height: 38px;
+  padding: 9px 14px;
+  border: 1px solid #d3e1d7;
+  border-radius: 8px;
+  background: #fff;
+  color: #365943;
+  font:
+    600 12px 'Segoe UI',
+    system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+:is(.feature-dialog, .account-dialog) button:hover {
+  background: #eef5ef;
+  border-color: #aac6b3;
+}
+:is(.feature-dialog, .account-dialog) button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+:is(.feature-dialog, .account-dialog) button:focus-visible {
+  outline: 3px solid #8bb89e;
+  outline-offset: 2px;
+}
+:is(#modal, .feature-dialog, .account-dialog, .rt-dialog) form > footer,
+.rt-dialog > footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 17px 26px;
+  border-top: 1px solid #e2ebe4;
+  background: #f8fbf8;
+}
+:is(.feature-dialog, .account-dialog) form > footer button[type='submit'] {
+  min-width: 110px;
+  background: var(--client-primary, #176b52);
+  color: #fff;
+  border-color: var(--client-primary, #176b52);
+}
+:is(.feature-dialog, .account-dialog) form > footer button[type='submit']:hover {
+  filter: brightness(0.93);
+}
+:is(.feature-dialog, .account-dialog) :is(p, .feature-muted, .muted) {
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--form-muted);
+}
+:is(.feature-dialog, .account-dialog) [role='alert']:empty {
+  display: none;
+}
+:is(.feature-dialog, .account-dialog) [role='alert']:not(:empty) {
+  padding: 12px 16px;
+  margin: 0 26px 18px;
+  border: 1px solid #efd5cc;
+  border-radius: 9px;
+  background: #fff3ee;
+  color: #a03d2d;
+  line-height: 1.6;
+}
+.automation-rule-dialog .automation-action-card {
+  border: 1px solid #dce7de;
+  border-radius: 12px;
+  background: #f8fbf8;
+  padding: 18px;
+  margin: 14px 0;
+}
+.automation-rule-dialog .automation-action-card > header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.automation-rule-dialog .automation-action-card > header select {
+  flex: 1 1 180px;
+  width: auto;
+}
+.automation-rule-dialog .automation-action-card label {
+  margin: 12px 0;
+}
+.automation-rule-dialog .template-field-buttons {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.automation-rule-dialog .template-field-buttons small {
+  flex-basis: 100%;
+}
+.client-report .report-controls {
+  padding: 20px;
+  background: #f7faf7;
+  border: 1px solid #dfe8e1;
+  border-radius: 12px;
+  gap: 16px;
+}
+.client-report .report-controls label {
+  flex: 1 1 140px;
+}
+.migration-defaults {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 20px 0;
+}
+.rt-fields {
+  gap: 20px;
+  padding: 24px 26px;
+}
+.rt-fields label {
+  line-height: 1.5;
+}
+.rt-dialog .rt-related,
+.rt-dialog .rt-files {
+  padding: 22px 26px;
+  background: #fbfdfb;
+}
+.rt-dialog .rt-related button,
+.rt-dialog .rt-files button {
+  min-height: 36px;
+  border: 1px solid #d5e2d9;
+  border-radius: 8px;
+  background: #fff;
+  padding: 8px 12px;
+  color: var(--client-primary, #176b52);
+  cursor: pointer;
+}
+:is(#modal, .feature-dialog, .account-dialog, .rt-dialog) [hidden] {
+  display: none !important;
+}
+@media (max-width: 640px) {
+  :is(#modal, .feature-dialog, .account-dialog, .rt-dialog) {
+    max-height: 94dvh;
+    border-radius: 13px;
+  }
+  .feature-dialog :is([data-body], .dialog-body),
+  #modal .modal-fields,
+  .rt-fields {
+    padding: 18px;
+    gap: 16px;
+  }
+  :is(#modal, .feature-dialog, .account-dialog) :is(.form-grid, .feature-form-grid),
+  .migration-defaults {
+    grid-template-columns: 1fr;
+  }
+  :is(#modal, .feature-dialog, .account-dialog, .rt-dialog) form > header,
+  .rt-dialog > header,
+  :is(#modal, .feature-dialog, .account-dialog, .rt-dialog) form > footer,
+  .rt-dialog > footer {
+    padding: 17px 18px;
+  }
+  :is(.feature-dialog, .account-dialog)
+    > form
+    > :is(
+      label,
+      fieldset,
+      p,
+      section,
+      .feature-form-grid,
+      .automation-actions,
+      div:not(.dialog-body):not([data-body])
+    ) {
+    margin-left: 18px;
+    margin-right: 18px;
+  }
+  :is(.feature-dialog, .account-dialog) > form > h2 {
+    padding: 20px 18px;
+  }
+  :is(#modal, .feature-dialog, .account-dialog) h2 {
+    font-size: 20px;
+  }
+  .rt-fields {
+    grid-template-columns: 1fr;
+  }
+  .client-report .report-controls {
+    padding: 16px;
+  }
+  .client-report .report-controls label {
+    flex-basis: 100%;
+  }
+}
