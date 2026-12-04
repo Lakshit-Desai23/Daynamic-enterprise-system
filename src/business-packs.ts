@@ -1,5 +1,14 @@
 import { workspaceModules } from './modules.ts';
-import type { Definition, Field, Model, Workflow, Condition, RecordRule } from './types.ts';
+import type {
+  Definition,
+  DocumentTemplate,
+  Field,
+  Model,
+  Workflow,
+  Condition,
+  RecordRule,
+} from './types.ts';
+import { prefixDocuments } from './documents.ts';
 import { validateDefinition } from './definition.ts';
 import { assert } from './errors.ts';
 
@@ -11,6 +20,7 @@ type Module = {
   models: Model[];
   workflows: Workflow[];
   grants: Record<string, string[]>;
+  documents?: DocumentTemplate[];
 };
 type Pack = { id: string; name: string; description: string; limits: string; modules: Module[] };
 const field = (
@@ -1481,7 +1491,137 @@ function realEstate(): Pack {
   };
 }
 
-const packs = [hrms(), erp(), srm(), realEstate()];
+/** Attaches printable document templates to pack modules. */
+function withDocuments(pack: Pack, documents: Record<string, DocumentTemplate[]>): Pack {
+  for (const m of pack.modules) if (documents[m.id]) m.documents = documents[m.id];
+  return pack;
+}
+const erpDocuments: Record<string, DocumentTemplate[]> = {
+  billing: [
+    {
+      id: 'tax_invoice',
+      name: 'Tax invoice',
+      model: 'invoices',
+      roles: ['admin', 'accountant'],
+      title: 'TAX INVOICE',
+      number: 'name',
+      date: 'date',
+      party: {
+        relation: 'customer',
+        title: 'Bill to',
+        fields: ['company', 'billing_address', 'tax_reference', 'email', 'phone'],
+      },
+      details: ['due'],
+      lines: {
+        model: 'invoice_lines',
+        relation: 'invoice',
+        columns: ['product', 'quantity', 'unit_price', 'total'],
+      },
+      totals: ['subtotal', 'tax_rate', 'tax', 'total', 'paid', 'balance'],
+      terms:
+        'Please pay by the due date and quote the invoice number with your payment.\nThis is a computer-generated invoice.',
+      condition: { field: 'status', operator: 'neq', value: 'Draft' },
+    },
+  ],
+  sales: [
+    {
+      id: 'quotation',
+      name: 'Quotation',
+      model: 'sales_orders',
+      roles: ['admin', 'sales_manager'],
+      title: 'QUOTATION',
+      number: 'name',
+      date: 'date',
+      party: {
+        relation: 'customer',
+        title: 'Prepared for',
+        fields: ['company', 'billing_address', 'email', 'phone'],
+      },
+      details: [],
+      lines: {
+        model: 'sales_lines',
+        relation: 'order',
+        columns: ['product', 'quantity', 'unit_price', 'total'],
+      },
+      totals: ['total'],
+      terms:
+        'Prices are valid for 15 days from the date of this quotation. Taxes are charged as applicable.',
+      condition: { field: 'status', operator: 'eq', value: 'Draft' },
+    },
+  ],
+  purchasing: [
+    {
+      id: 'purchase_order',
+      name: 'Purchase order',
+      model: 'purchase_orders',
+      roles: ['admin', 'purchasing_manager'],
+      title: 'PURCHASE ORDER',
+      number: 'name',
+      date: 'date',
+      party: {
+        relation: 'vendor',
+        title: 'Supplier',
+        fields: ['name', 'supplier_code', 'tax_reference', 'email', 'phone'],
+      },
+      details: ['expected'],
+      lines: {
+        model: 'purchase_lines',
+        relation: 'order',
+        columns: ['product', 'quantity', 'unit_price', 'total'],
+      },
+      totals: ['total'],
+      terms: 'Please quote this purchase order number on your delivery note and invoice.',
+      condition: { field: 'status', operator: 'eq', value: 'Approved' },
+    },
+  ],
+};
+const realEstateDocuments: Record<string, DocumentTemplate[]> = {
+  bookings: [
+    {
+      id: 'cost_sheet',
+      name: 'Cost sheet',
+      model: 'bookings',
+      roles: ['admin', 'sales_manager', 'accounts'],
+      title: 'BOOKING COST SHEET',
+      number: 'name',
+      date: 'date',
+      party: { relation: 'lead', title: 'Customer', fields: ['name', 'phone', 'email'] },
+      details: ['property', 'broker'],
+      lines: {
+        model: 'payment_schedule',
+        relation: 'booking',
+        columns: ['milestone', 'due', 'amount'],
+      },
+      totals: ['agreement_value', 'discount', 'net_value', 'received', 'balance'],
+      terms:
+        'Payments are due on the dates in the schedule above. Government charges such as stamp duty and registration are extra unless stated.',
+    },
+    {
+      id: 'payment_receipt',
+      name: 'Payment receipt',
+      model: 'booking_receipts',
+      roles: ['admin', 'accounts'],
+      title: 'PAYMENT RECEIPT',
+      number: 'name',
+      date: 'date',
+      party: {
+        relation: 'booking',
+        title: 'Booking',
+        fields: ['name', 'lead', 'property', 'net_value', 'balance'],
+      },
+      details: ['mode', 'reference'],
+      totals: ['amount'],
+      terms: 'This receipt is valid subject to realisation of the cheque or bank transfer.',
+      condition: { field: 'status', operator: 'eq', value: 'Posted' },
+    },
+  ],
+};
+const packs = [
+  hrms(),
+  withDocuments(erp(), erpDocuments),
+  srm(),
+  withDocuments(realEstate(), realEstateDocuments),
+];
 export function packCatalog() {
   return packs.map((p) => ({
     id: p.id,
@@ -1530,7 +1670,12 @@ export function businessPack(
   );
   const modules = modulesFor(p, selected),
     models = structuredClone(modules.flatMap((m) => m.models)),
-    workflows = structuredClone(modules.flatMap((m) => m.workflows));
+    workflows = structuredClone(modules.flatMap((m) => m.workflows)),
+    documents = structuredClone(modules.flatMap((m) => m.documents ?? [])).map((t) => {
+      // Line items from a module that is not installed are left out of the printed document.
+      if (t.lines && !models.some((m) => m.id === t.lines!.model)) delete t.lines;
+      return t;
+    });
   const grants: Record<string, Set<string>> = {};
   for (const m of modules)
     for (const [role, models] of Object.entries(m.grants))
@@ -1580,6 +1725,23 @@ export function businessPack(
         p.update = p.model === 'payroll_runs';
       }
   }
+  if (id === 'real_estate') {
+    // Accounts prints receipts and cost sheets, which name the buyer and the unit: read-only access.
+    const accounts = roles.find((r) => r.id === 'accounts');
+    if (accounts)
+      for (const model of ['leads', 'properties'])
+        if (
+          models.some((m) => m.id === model) &&
+          !accounts.permissions.some((p) => p.model === model)
+        )
+          accounts.permissions.push({
+            model,
+            read: true,
+            create: false,
+            update: false,
+            delete: false,
+          });
+  }
   const prefix = (id: string) => (namespace ? namespace + '_' + id : id);
   if (namespace) {
     for (const m of models) {
@@ -1599,6 +1761,7 @@ export function businessPack(
       if (!['admin', 'member', 'viewer'].includes(r.id)) r.id = prefix(r.id);
       for (const grant of r.permissions) grant.model = prefix(grant.model);
     }
+    prefixDocuments(documents, prefix);
   }
   return validateDefinition({
     version: 1,
@@ -1616,6 +1779,7 @@ export function businessPack(
     models,
     workflows,
     roles,
+    ...(documents.length ? { documents } : {}),
     businessPacks: [
       {
         id,
@@ -1719,7 +1883,7 @@ export function previewPackInstall(
       } else if (stable(old) !== stable(m)) conflicts.push(m.name + ': existing module differs');
     }
   }
-  for (const key of ['pages', 'recordActions'] as const)
+  for (const key of ['pages', 'recordActions', 'documents'] as const)
     if (source[key]) {
       (next as any)[key] ??= [];
       for (const incoming of source[key]!) {

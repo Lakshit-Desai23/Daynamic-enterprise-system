@@ -6,6 +6,7 @@ import {
   mountFiles,
   printRecord,
 } from './app-experience.js';
+import { printDocument } from './documents.js';
 import { authFetch, currentUser } from './auth.js';
 export const esc = (value) =>
   String(value ?? '').replace(
@@ -407,6 +408,18 @@ export function mountRuntime(root, definition, base) {
       .join('')}</div>${
       row
         ? '<section class="rt-extra-actions"><button type="button" class="rt-link" data-print-record>Print / Save PDF</button>' +
+          (d.documents || [])
+            .filter(
+              (t) =>
+                t.model === m.id &&
+                t.roles.includes(role) &&
+                (!t.condition || conditionMatches(t.condition, row.values[t.condition.field])),
+            )
+            .map(
+              (t) =>
+                `<button type="button" class="rt-link" data-document="${esc(t.id)}">${esc(t.name)} (PDF)</button>`,
+            )
+            .join('') +
           (d.recordActions || [])
             .filter(
               (a) =>
@@ -556,6 +569,18 @@ export function mountRuntime(root, definition, base) {
     const initialInputs = JSON.stringify(inputValues());
     if (row) {
       dialog.querySelector('[data-print-record]').onclick = () => printRecord(d, m, row);
+      dialog.querySelectorAll('[data-document]').forEach(
+        (b) =>
+          (b.onclick = () =>
+            run(async () => {
+              const data = await request(
+                `${base}/documents/${m.id}/${row.id}?template=${encodeURIComponent(b.dataset.document)}`,
+                {},
+                role,
+              );
+              printDocument(d, data);
+            })),
+      );
       dialog.querySelectorAll('[data-record-action]').forEach((b) => {
         const key = crypto.randomUUID();
         b.onclick = () =>

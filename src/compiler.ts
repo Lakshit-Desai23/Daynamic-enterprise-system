@@ -100,6 +100,7 @@ export async function compile(input: Definition, selected: string[]) {
   for (const path of [
     'src/types.ts',
     'src/experience-api.ts',
+    'src/documents.ts',
     'src/experience-schema.ts',
     'src/predicates.ts',
     'src/modules.ts',
@@ -119,6 +120,7 @@ export async function compile(input: Definition, selected: string[]) {
     'public/runtime.js',
     'public/runtime.css',
     'public/app-experience.js',
+    'public/documents.js',
     'public/app-experience.css',
     'public/forms.css',
     'public/auth.js',

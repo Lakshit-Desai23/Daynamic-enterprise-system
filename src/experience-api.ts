@@ -7,6 +7,7 @@ import { assert } from './errors.ts';
 import { matches } from './predicates.ts';
 import { body, json } from './http.ts';
 import { queryRecords } from './data-tools.ts';
+import { documentData } from './documents.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 export function setupExperience(store: Store) {
   store.addTenantSchema(`
@@ -257,8 +258,13 @@ export async function experienceApi(
   res: ServerResponse,
   url: URL,
 ) {
-  if (!['search', 'pages', 'record-actions', 'onboarding', 'files'].includes(resource))
+  if (!['search', 'pages', 'record-actions', 'onboarding', 'files', 'documents'].includes(resource))
     return false;
+  if (resource === 'documents') {
+    assert(req.method === 'GET' && model && id, 'Choose a record to print.');
+    json(res, documentData(store, d, actor, model, id, url.searchParams.get('template') || ''));
+    return true;
+  }
   if (resource === 'search') {
     assert(req.method === 'GET', 'Method not allowed.', 405);
     json(res, globalSearch(store, d, actor, url.searchParams.get('q') || ''));

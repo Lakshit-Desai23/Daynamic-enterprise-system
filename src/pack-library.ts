@@ -1,4 +1,5 @@
 import { pruneExperience } from './experience-schema.ts';
+import { prefixDocuments } from './documents.ts';
 import { preset } from './presets.ts';
 import { isPackEditor } from './workspace-kind.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -251,6 +252,7 @@ export class PackLibrary {
         for (const step of a.steps) if (step.type !== 'update') step.model = prefix(step.model);
       }
       for (const s of d.onboarding?.steps || []) if (s.model) s.model = prefix(s.model);
+      prefixDocuments(d.documents || [], prefix);
       const role = (id: string) => (['admin', 'member', 'viewer'].includes(id) ? id : prefix(id));
       for (const r of d.roles) {
         r.id = role(r.id);

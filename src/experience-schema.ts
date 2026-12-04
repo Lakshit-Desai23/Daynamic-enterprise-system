@@ -1,6 +1,7 @@
 import type { Definition, Model, ValueMapping } from './types.ts';
 import { assert } from './errors.ts';
 import { validateCondition } from './predicates.ts';
+import { pruneDocuments, validateDocuments } from './documents.ts';
 const id = (v: unknown) =>
   typeof v === 'string' &&
   /^[a-z][a-z0-9_]{0,47}$/.test(v) &&
@@ -55,6 +56,7 @@ function mappings(d: Definition, source: Model, target: Model, values: ValueMapp
   }
 }
 export function validateExperience(d: Definition) {
+  validateDocuments(d);
   for (const m of d.models) {
     if (m.attachments !== undefined)
       assert(typeof m.attachments === 'boolean', 'Invalid attachment setting.');
@@ -222,6 +224,7 @@ export function validateExperience(d: Definition) {
   }
 }
 export function pruneExperience(d: Definition, selected: Set<string>) {
+  pruneDocuments(d, selected);
   for (const m of d.models)
     if (m.form?.related) m.form.related = m.form.related.filter((s) => selected.has(s.model));
   if (d.pages)

@@ -170,7 +170,30 @@ export type RecordAction = {
     | { type: 'update_related'; model: string; relation: string; values: ValueMapping[] }
   )[];
 };
+/** A printable document for one record: invoice, quotation, receipt, cost sheet. */
+export type DocumentTemplate = {
+  id: string;
+  name: string;
+  model: string;
+  roles: string[];
+  /** Printed heading, such as TAX INVOICE. */
+  title: string;
+  /** Field printed as the document number. */
+  number?: string;
+  /** Date field printed as the document date. */
+  date?: string;
+  /** The other party (customer, supplier, buyer) through a relationship field. */
+  party?: { relation: string; title?: string; fields: string[] };
+  details: string[];
+  /** Child records printed as a table, such as invoice lines. */
+  lines?: { model: string; relation: string; columns: string[] };
+  totals: string[];
+  terms?: string;
+  /** Only records matching this condition can be printed, such as status not Draft. */
+  condition?: Condition;
+};
 export type Definition = {
+  documents?: DocumentTemplate[];
   pages?: AppPage[];
   recordActions?: RecordAction[];
   onboarding?: {
