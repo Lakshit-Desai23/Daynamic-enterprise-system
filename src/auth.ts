@@ -59,8 +59,7 @@ export class Auth {
     this.cookieName = studio
       ? 'forma_studio_session'
       : 'forma_app_' + hash(store.apps()[0]?.id || 'client').slice(0, 16);
-    store.db
-      .exec(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL, studio_admin INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1);
+    store.addControlSchema(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL, studio_admin INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1);
       CREATE TABLE IF NOT EXISTS memberships (app TEXT NOT NULL REFERENCES apps(id), user TEXT NOT NULL REFERENCES users(id), role TEXT NOT NULL, PRIMARY KEY(app,user));
       CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), csrf TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS login_attempts (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, reset INTEGER NOT NULL);`);

@@ -9,7 +9,7 @@ import { body, json } from './http.ts';
 import { queryRecords } from './data-tools.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 export function setupExperience(store: Store) {
-  store.db.exec(`
+  store.addTenantSchema(`
   CREATE TABLE IF NOT EXISTS local_action_runs(app TEXT NOT NULL,actor TEXT NOT NULL,key TEXT NOT NULL,fingerprint TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(app,actor,key));
   CREATE TABLE IF NOT EXISTS onboarding_progress(app TEXT NOT NULL,user TEXT NOT NULL,step TEXT NOT NULL,done INTEGER NOT NULL,PRIMARY KEY(app,user,step));
   CREATE TABLE IF NOT EXISTS app_profiles(app TEXT PRIMARY KEY,profile TEXT NOT NULL);

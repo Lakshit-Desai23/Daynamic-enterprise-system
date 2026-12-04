@@ -23,6 +23,11 @@ export type RouterOptions = {
   tenantSchema: string;
   /** Most tenant connections kept open; idle ones are closed first. Default 200. */
   maxOpen?: number;
+  /**
+   * Keep every tenant in the control database (the single-file layout used before tenancy).
+   * Transactions then begin immediately, exactly like the original Store.
+   */
+  shared?: boolean;
 };
 
 const pragmas = 'PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;';
@@ -38,6 +43,7 @@ export class DatabaseRouter {
   /** Connection → transaction depth at which it joined (1 = outermost). */
   private readonly enlisted = new Map<DatabaseSync, number>();
   private readonly names: string[] = [];
+  private readonly tenantSchemas: string[] = [];
   private counter = 0;
 
   constructor(options: RouterOptions) {
@@ -45,6 +51,23 @@ export class DatabaseRouter {
     if (options.tenantDirectory) mkdirSync(options.tenantDirectory, { recursive: true });
     this.control = new DatabaseSync(options.control);
     this.control.exec(pragmas + options.controlSchema);
+    if (options.tenantSchema) this.addTenantSchema(options.tenantSchema);
+  }
+
+  get shared() {
+    return this.options.shared === true;
+  }
+
+  /** Creates control-plane tables (idempotent SQL). */
+  addControlSchema(sql: string) {
+    this.control.exec(sql);
+  }
+
+  /** Registers tenant tables (idempotent SQL): applied to open tenants and every tenant opened later. */
+  addTenantSchema(sql: string) {
+    if (this.shared) return this.control.exec(sql);
+    this.tenantSchemas.push(sql);
+    for (const db of this.tenants.values()) db.exec(sql);
   }
 
   get depth() {
@@ -58,6 +81,10 @@ export class DatabaseRouter {
 
   /** The database of one tenant, opened and initialised on first use. */
   tenant(app: string): DatabaseSync {
+    if (this.shared) {
+      tenantFileName(app);
+      return this.controlDb();
+    }
     let db = this.tenants.get(app);
     if (db) {
       // Refresh recency for eviction.
@@ -69,7 +96,8 @@ export class DatabaseRouter {
       db = new DatabaseSync(
         this.options.tenantDirectory ? join(this.options.tenantDirectory, file) : ':memory:',
       );
-      db.exec(pragmas + this.options.tenantSchema);
+      db.exec(pragmas);
+      for (const sql of this.tenantSchemas) db.exec(sql);
       this.tenants.set(app, db);
     }
     return this.join(db);
@@ -84,6 +112,14 @@ export class DatabaseRouter {
     const name = 'tx_' + ++this.counter;
     for (const db of this.enlisted.keys()) db.exec('SAVEPOINT ' + name);
     this.names.push(name);
+    if (this.shared) {
+      try {
+        this.join(this.control);
+      } catch (error) {
+        this.names.pop();
+        throw error;
+      }
+    }
     let result: T;
     try {
       result = fn();

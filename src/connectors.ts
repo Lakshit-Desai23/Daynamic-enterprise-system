@@ -14,7 +14,7 @@ export class ConnectorVault {
     assert(key.length === 32, 'Connector vault key must contain 32 bytes.');
     this.store = store;
     this.key = key;
-    store.db.exec(
+    store.addTenantSchema(
       'CREATE TABLE IF NOT EXISTS connectors (app TEXT NOT NULL,type TEXT NOT NULL,config TEXT NOT NULL,secret TEXT NOT NULL,PRIMARY KEY(app,type))',
     );
   }

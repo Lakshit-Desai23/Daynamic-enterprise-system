@@ -12,7 +12,7 @@ export class PackLibrary {
   store: Store;
   constructor(store: Store) {
     this.store = store;
-    store.db.exec(
+    store.addControlSchema(
       'CREATE TABLE IF NOT EXISTS business_pack_library(id TEXT PRIMARY KEY,definition TEXT NOT NULL,limits TEXT NOT NULL,revision INTEGER NOT NULL,deleted INTEGER NOT NULL DEFAULT 0)',
     );
     for (const p of packCatalog()) {

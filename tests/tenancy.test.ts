@@ -160,3 +160,31 @@ test('idle tenants are closed beyond the limit, never one inside a transaction',
   for (const app of ['alpha', 'beta', 'gamma', 'delta']) assert.deepEqual(ids(r, app), ['1']);
   r.close();
 });
+
+test('shared mode keeps every tenant in the control file and begins transactions immediately', () => {
+  const r = new DatabaseRouter({
+    control: ':memory:',
+    tenantDirectory: null,
+    shared: true,
+    controlSchema,
+    tenantSchema,
+  });
+  assert.equal(r.tenant('alpha'), r.control);
+  assert.equal(r.tenant('beta'), r.control);
+  assert.throws(() => r.tenant('../escape'), /Invalid application ID/);
+  r.transaction(() => assert.equal(r.control.isTransaction, true));
+  assert.equal(r.control.isTransaction, false);
+  add(r, 'alpha', '1');
+  assert.deepEqual(ids(r, 'beta'), ['1']);
+  r.close();
+});
+
+test('tenant tables registered later reach open tenants and tenants opened afterwards', () => {
+  const r = memory();
+  add(r, 'alpha', '1');
+  r.addTenantSchema('CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY);');
+  r.tenant('alpha').prepare('INSERT INTO notes VALUES (?)').run('a');
+  r.tenant('beta').prepare('INSERT INTO notes VALUES (?)').run('b');
+  assert.equal(r.tenant('beta').prepare('SELECT COUNT(*) AS n FROM items').get()!.n, 0);
+  r.close();
+});

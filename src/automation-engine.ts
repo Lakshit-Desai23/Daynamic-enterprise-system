@@ -43,8 +43,7 @@ export class AutomationEngine {
     this.store = store;
     this.delivery = delivery;
     this.now = now;
-    store.db
-      .exec(`CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY,app TEXT NOT NULL,rule TEXT NOT NULL,record TEXT,kind TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,available INTEGER NOT NULL,lease INTEGER,owner TEXT,expected INTEGER,progress INTEGER NOT NULL DEFAULT 0,sending INTEGER NOT NULL DEFAULT 0,dedupe TEXT NOT NULL UNIQUE,payload TEXT NOT NULL,results TEXT NOT NULL DEFAULT '[]',error TEXT,created TEXT NOT NULL,updated TEXT NOT NULL);
+    store.addTenantSchema(`CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY,app TEXT NOT NULL,rule TEXT NOT NULL,record TEXT,kind TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,available INTEGER NOT NULL,lease INTEGER,owner TEXT,expected INTEGER,progress INTEGER NOT NULL DEFAULT 0,sending INTEGER NOT NULL DEFAULT 0,dedupe TEXT NOT NULL UNIQUE,payload TEXT NOT NULL,results TEXT NOT NULL DEFAULT '[]',error TEXT,created TEXT NOT NULL,updated TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS jobs_ready ON jobs(status,available);
       CREATE TABLE IF NOT EXISTS automation_schedules (app TEXT NOT NULL,rule TEXT NOT NULL,hash TEXT NOT NULL,next INTEGER NOT NULL,PRIMARY KEY(app,rule));
       CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY,app TEXT NOT NULL,user TEXT NOT NULL,model TEXT NOT NULL,record TEXT,title TEXT NOT NULL,message TEXT NOT NULL,is_read INTEGER NOT NULL DEFAULT 0,job TEXT NOT NULL,step INTEGER NOT NULL,at TEXT NOT NULL,UNIQUE(job,step,user));`);

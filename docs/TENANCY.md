@@ -43,7 +43,8 @@ registry row pointing at missing data. Operations that span tenants are not supp
 ## Migration path (small steps, tests green after each)
 
 1. `DatabaseRouter` with tests: isolation, multi-database commit/rollback, nesting, reopen. **Done.**
-2. `Store` uses the router internally with every tenant in one file (no behaviour change).
+2. `Store` uses the router internally with every tenant in one file (no behaviour change). **Done:**
+   modules register their tables with `addControlSchema` / `addTenantSchema`.
 3. Move call sites from `store.db` to `store.tenant(app)` / `store.control`, one module at a time:
    store, workflow, rollups, experience, automation, connectors, lifecycle, auth, packs, reset.
 4. Switch the studio to separate files; the automation worker iterates registered tenants.

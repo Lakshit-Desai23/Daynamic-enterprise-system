@@ -1,5 +1,6 @@
 import { matches } from './predicates.ts';
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync } from 'node:sqlite';
+import { DatabaseRouter } from './tenancy.ts';
 import { randomUUID } from 'node:crypto';
 import { assert } from './errors.ts';
 import { roleOf, actorId } from './auth.ts';
@@ -11,9 +12,7 @@ import { checkRecordRules, checkRecordLock, checkReferenceLocks } from './record
 import type { Definition, Model, RecordRow } from './types.ts';
 
 export class Store {
-  db: DatabaseSync;
-  depth = 0;
-  savepoint = 0;
+  readonly router: DatabaseRouter;
   onEvent?: (
     app: string,
     model: string,
@@ -22,8 +21,14 @@ export class Store {
     actor: string | Principal,
   ) => void;
   constructor(path = ':memory:') {
-    this.db = new DatabaseSync(path);
-    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
+    this.router = new DatabaseRouter({
+      control: path,
+      tenantDirectory: null,
+      shared: true,
+      controlSchema: '',
+      tenantSchema: '',
+    });
+    this.addTenantSchema(`
       CREATE TABLE IF NOT EXISTS apps (id TEXT PRIMARY KEY, definition TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS records (app TEXT NOT NULL REFERENCES apps(id), model TEXT NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL, revision INTEGER NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(app, model, id));
       CREATE INDEX IF NOT EXISTS records_scope ON records(app, model);
@@ -36,25 +41,32 @@ export class Store {
       "INSERT OR IGNORE INTO definition_versions SELECT id,json_extract(definition,'$.revision'),definition,'legacy',strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM apps",
     );
   }
+  /**
+   * The single database while every tenant shares one file. Being replaced module by module by
+   * tenant(app) and control(); see docs/TENANCY.md.
+   */
+  get db(): DatabaseSync {
+    return this.router.control;
+  }
+  /** Database holding one application's data, joined to the current transaction. */
+  tenant(app: string): DatabaseSync {
+    return this.router.tenant(app);
+  }
+  /** Control-plane database (accounts, memberships, registry), joined to the current transaction. */
+  control(): DatabaseSync {
+    return this.router.controlDb();
+  }
+  addTenantSchema(sql: string) {
+    this.router.addTenantSchema(sql);
+  }
+  addControlSchema(sql: string) {
+    this.router.addControlSchema(sql);
+  }
   close() {
-    this.db.close();
+    this.router.close();
   }
   transaction<T>(fn: () => T): T {
-    const nested = this.depth > 0,
-      name = 'tx_' + ++this.savepoint;
-    this.db.exec(nested ? 'SAVEPOINT ' + name : 'BEGIN IMMEDIATE');
-    this.depth++;
-    try {
-      const result = fn();
-      this.db.exec(nested ? 'RELEASE SAVEPOINT ' + name : 'COMMIT');
-      return result;
-    } catch (error) {
-      this.db.exec(nested ? 'ROLLBACK TO SAVEPOINT ' + name : 'ROLLBACK');
-      if (nested) this.db.exec('RELEASE SAVEPOINT ' + name);
-      throw error;
-    } finally {
-      this.depth--;
-    }
+    return this.router.transaction(fn);
   }
   apps(): Definition[] {
     return this.db
