@@ -1,5 +1,8 @@
 import { DatabaseSync, backup } from 'node:sqlite';
-import { readFile, rename, mkdir, unlink } from 'node:fs/promises';
+import { readFile, rename, mkdir, unlink, rmdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { recordedLayout } from '../src/tenancy.ts';
+import { splitSharedFile } from '../src/tenant-files.ts';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acquireRuntimeLock } from '../src/runtime-lock.ts';
@@ -37,6 +40,13 @@ try {
       .get()!.n === 2,
     'Backup does not contain a Forma application database.',
   );
+  assert(
+    recordedLayout(sourcePath) !== 'separate',
+    'This file is only the control database of a split studio. Restore a full backup instead.',
+  );
+  // A split studio stays split: the single-file backup is split again before it is put in place.
+  const separate = recordedLayout(target) === 'separate',
+    tenantsTarget = join(directory, 'tenants');
   const temp = join(directory, 'restore-staging-' + Date.now() + '.sqlite');
   await backup(source, temp);
   source.close();
@@ -47,21 +57,47 @@ try {
   if (staged.prepare("SELECT 1 FROM sqlite_master WHERE name='login_attempts'").get())
     staged.exec('DELETE FROM login_attempts');
   staged.close();
-  let previous: string | null = null;
+  const stamp = Date.now();
+  let splitDirectory: string | null = null;
+  if (separate) {
+    splitDirectory = join(directory, 'restore-split-' + stamp);
+    await splitSharedFile(temp, splitDirectory);
+    await unlink(temp);
+  }
+  let previous: string | null = null,
+    previousTenants: string | null = null;
   try {
     const current = new DatabaseSync(target, { readOnly: false });
     const checkpoint = current.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
     current.close();
     assert(!checkpoint?.busy, 'Another database connection is active. Close it before restoring.');
-    previous = join(directory, 'before-restore-' + Date.now() + '.sqlite');
+    previous = join(directory, 'before-restore-' + stamp + '.sqlite');
     await rename(target, previous);
+    if (separate && existsSync(tenantsTarget)) {
+      previousTenants = previous + '.tenants';
+      await rename(tenantsTarget, previousTenants);
+    }
   } catch (error: any) {
     if (error.code !== 'ENOENT' && error.code !== 'ERR_SQLITE_CANTOPEN') throw error;
   }
   try {
-    await rename(temp, target);
+    if (splitDirectory) {
+      await rename(join(splitDirectory, 'studio.sqlite'), target);
+      await rename(join(splitDirectory, 'tenants'), tenantsTarget);
+      await rmdir(splitDirectory);
+    } else await rename(temp, target);
   } catch (error) {
-    if (previous) await rename(previous, target);
+    // Put the previous studio back exactly as it was.
+    if (previous) {
+      if (existsSync(target))
+        await rename(target, join(directory, 'failed-restore-' + stamp + '.sqlite'));
+      await rename(previous, target);
+    }
+    if (previousTenants) {
+      if (existsSync(tenantsTarget))
+        await rename(tenantsTarget, join(directory, 'failed-restore-' + stamp + '.tenants'));
+      await rename(previousTenants, tenantsTarget);
+    }
     throw error;
   }
   for (const suffix of ['-wal', '-shm'])
@@ -75,6 +111,8 @@ try {
       {
         restored: true,
         previousDatabase: previous,
+        previousApplicationFiles: previousTenants,
+        layout: separate ? 'separate' : 'shared',
         sessionsRevoked: true,
         note: 'Keep the matching connector-vault.key file to decrypt connector credentials.',
       },

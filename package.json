@@ -18,7 +18,9 @@
     "format:check": "prettier --check \"src/**/*.ts\" \"public/**/*.{js,css,html}\" \"scripts/**/*.ts\" \"tests/**/*.ts\" \"docs/**/*.md\" README.md package.json .prettierrc.json \"tsconfig*.json\" \".github/**/*.yml\"",
     "reset-data": "node scripts/reset-data.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
-    "check": "npm run format:check && npm run typecheck && npm test"
+    "check": "npm run format:check && npm run typecheck && npm test && npm run test:separate",
+    "split-tenants": "node scripts/split-tenants.ts",
+    "test:separate": "node scripts/test-separate.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.4",

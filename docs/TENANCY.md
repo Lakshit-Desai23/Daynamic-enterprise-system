@@ -49,20 +49,25 @@ registry row pointing at missing data. Operations that span tenants are not supp
    rollups, workflow, data tools, lifecycle, connectors, experience, automation, auth, members, pack
    library and server. Studio-level audit events (`app = 'system'`) go to the control database.
    Control rows reference the `tenants` registry in separate mode.
-4. Switch the studio to separate files. **Next.** Status: with `FORMA_TENANCY=separate` the suite
-   passes 80/83; the three failures are the offline reset and restore commands, which still assume
-   one file (steps 5 and 6).
-5. Offline migration command: back up `studio.sqlite`, split it into control + tenant files, verify
-   row counts per table and application, keep the original untouched. Reset aware of tenant files.
-6. Per-tenant backup (`VACUUM INTO`), restore and deletion; exported apps keep one `app.sqlite`
-   (they always run in shared mode).
+4. Layout marker: the control database records `meta.tenancy`; an existing file always opens in its
+   recorded layout and asking for the other one is refused. **Done.**
+5. Split command (`src/tenant-files.ts`, `scripts/split-tenants.ts`). **Done.** It previews by
+   default, copies each application into its own file, compares every table's row count per
+   application, rebuilds the control database (memberships reference the registry), and on
+   `--apply` moves the original file into `backups/` unchanged. Reset is aware of tenant files and
+   moves them into its backup folder instead of deleting them.
+6. Backup and restore. **Done.** A studio backup is always one portable single-file database: a split
+   studio is merged with SQLite's online backup. Restore splits it again when the studio is split
+   and keeps the previous control file and tenant folder beside the restored ones.
 
-Run the suite in separate mode:
+New studios still start in the single-file layout. Splitting is a deliberate, offline step:
 
 ```sh
-FORMA_TENANCY=separate node --test tests/*.test.ts       # bash
-$env:FORMA_TENANCY='separate'; node --test tests/*.test.ts  # PowerShell
+npm run split-tenants              # preview only, changes nothing
+npm run split-tenants -- --apply   # stop the server first
 ```
+
+`npm run check` runs the suite in both layouts; `npm run test:separate` runs only the split layout.
 
 Known follow-ups: the automation worker scans every registered tenant on each claim; a control-plane
 "next due" index will avoid opening idle tenants once there are many.

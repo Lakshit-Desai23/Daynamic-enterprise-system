@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { mergeToSharedFile } from './tenant-files.ts';
 import { backup } from 'node:sqlite';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -138,14 +139,21 @@ export function previewMigration(store: Store, app: string, input: MigrationInpu
   }
 }
 /**
- * Backs up one application's database, or the main database when no application is given. With
- * shared tenancy the main database already contains every application.
+ * Backs up one application's database, or the whole studio when no application is given. A split
+ * studio is merged into one portable file, so a backup is always a single file.
  */
 export async function databaseBackup(store: Store, directory: string, app?: string) {
   await mkdir(directory, { recursive: true });
   const filename = `forma-${app ? app + '-' : ''}${Date.now()}-${randomUUID().slice(0, 8)}.sqlite`;
   const target = join(directory, filename);
-  await backup(app ? store.tenant(app) : store.db, target);
+  if (app) await backup(store.tenant(app), target);
+  else if (store.layout === 'separate')
+    await mergeToSharedFile(
+      store.control(),
+      store.apps().map((d) => ({ id: d.id, db: store.tenant(d.id) })),
+      target,
+    );
+  else await backup(store.db, target);
   return { filename, target };
 }
 export async function applyMigration(

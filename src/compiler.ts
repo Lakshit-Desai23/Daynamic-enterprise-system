@@ -106,6 +106,7 @@ export async function compile(input: Definition, selected: string[]) {
     'src/errors.ts',
     'src/store.ts',
     'src/tenancy.ts',
+    'src/tenant-files.ts',
     'src/record-policies.ts',
     'src/http.ts',
     'src/auth.ts',

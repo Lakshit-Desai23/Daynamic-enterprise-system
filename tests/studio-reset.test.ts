@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
@@ -115,11 +116,16 @@ test('offline reset retains the exact owner account and backs up data before cle
   auth.assign(d.id, other, 'viewer');
   new PackLibrary(store);
   setupExperience(store);
-  store.db
+  store
+    .control()
     .prepare('INSERT INTO sessions VALUES (?,?,?,?)')
     .run('sample-session', owner, 'csrf', Date.now() + 60000);
-  store.db.prepare('INSERT INTO app_profiles VALUES (?,?)').run(d.id, '{"company":"Demo company"}');
-  const retained = store.db.prepare('SELECT * FROM users WHERE id=?').get(owner);
+  store
+    .tenant(d.id)
+    .prepare('INSERT INTO app_profiles VALUES (?,?)')
+    .run(d.id, '{"company":"Demo company"}');
+  const retained = store.control().prepare('SELECT * FROM users WHERE id=?').get(owner);
+  const layout = store.layout;
   await writeFile(join(directory, 'connector-vault.key'), 'test-only-vault-key');
   store.close();
   const result = await resetStudioData(directory);
@@ -128,8 +134,19 @@ test('offline reset retains the exact owner account and backs up data before cle
   const db = new DatabaseSync(join(directory, 'studio.sqlite'), { readOnly: true });
   try {
     assert.deepEqual(db.prepare('SELECT * FROM users').all(), [retained]);
-    for (const table of Object.keys(result.before).filter((name) => name !== 'users'))
+    const present = new Set(
+      db
+        .prepare("SELECT name FROM sqlite_schema WHERE type='table'")
+        .all()
+        .map((row) => row.name),
+    );
+    // The layout marker stays; application tables of a split studio left with their files.
+    for (const table of Object.keys(result.before).filter(
+      (name) => name !== 'users' && name !== 'meta' && present.has(name),
+    ))
       assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get()!.n, 0, table);
+    assert.equal(result.tenantFiles !== null, layout === 'separate');
+    assert(!existsSync(join(directory, 'tenants')));
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
   } finally {
     db.close();
@@ -167,12 +184,12 @@ test('reset refuses a live runtime lock and preserves all accounts', async (t) =
 test('reset refuses unknown tables without clearing known data', async (t) => {
   const { directory, store } = await fixture(t);
   store.addApp(preset());
-  store.db.exec('CREATE TABLE extension_data(value TEXT)');
+  store.control().exec('CREATE TABLE extension_data(value TEXT)');
   store.close();
   await assert.rejects(resetStudioData(directory), /Unknown database tables/);
   const db = new DatabaseSync(join(directory, 'studio.sqlite'), { readOnly: true });
   try {
-    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM apps').get()!.n, 1);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tenants').get()!.n, 1);
   } finally {
     db.close();
   }

@@ -6,6 +6,36 @@ import { assert } from './errors.ts';
 
 export const tenantIdPattern = /^[\w-]{1,100}$/;
 
+export type Layout = 'shared' | 'separate';
+
+/** Control-plane table recording the layout, so a split database is never opened as one file. */
+export const metaSchema =
+  'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);';
+
+/**
+ * Layout recorded in a database file: its meta row, 'shared' for a database created before
+ * tenancy, or null for a missing or empty file.
+ */
+export function recordedLayout(path: string): Layout | null {
+  if (path === ':memory:' || !existsSync(path)) return null;
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const tables = new Set(
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type='table'")
+        .all()
+        .map((row) => row.name),
+    );
+    if (tables.has('meta')) {
+      const row = db.prepare("SELECT value FROM meta WHERE key='tenancy'").get();
+      if (row) return row.value === 'separate' ? 'separate' : 'shared';
+    }
+    return tables.size ? 'shared' : null;
+  } finally {
+    db.close();
+  }
+}
+
 /** File name for a tenant database. Lowercase ID plus a hash of the exact ID, so IDs that differ
  * only in letter case never share a file on case-insensitive file systems. */
 export function tenantFileName(app: string): string {

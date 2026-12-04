@@ -20,6 +20,15 @@ To start over, stop the local server and run `npm run reset-data -- --apply`. Th
 
 After reset, sign in with the same credentials. The studio opens a fresh-start screen without recreating demo clients. Built-in business pack templates remain available. Previously downloaded ZIPs and old backups are separate files; the reset command does not erase them. Recovery uses the existing `npm run restore -- BACKUP_PATH --apply` command with the server stopped and the matching vault key retained. Reset is logical cleanup, not secure disk erasure.
 
+## One database per client application
+
+The studio can keep every client application in its own SQLite file, with accounts and the
+application list in a separate control database. New studios start with one file. To split an
+existing studio, stop the server and run `npm run split-tenants` (preview) and then
+`npm run split-tenants -- --apply`. The original file is kept in `data/backups/`. Backups downloaded
+from the studio are always one portable file, and `npm run restore` splits them again when needed.
+See [Tenancy](docs/TENANCY.md).
+
 ## Configure an app from client requirements
 
 Use **Start from client requirements** on the setup guide. Select pack modules and custom forms, choose approval flows, dashboard and attachments, review the generated plan, then create the client app. The rule-based wizard runs locally without an AI API.

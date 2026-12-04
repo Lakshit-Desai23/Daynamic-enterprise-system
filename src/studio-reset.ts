@@ -1,5 +1,8 @@
 import { DatabaseSync, backup } from 'node:sqlite';
-import { mkdir, copyFile } from 'node:fs/promises';
+import { mkdir, copyFile, rename } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tenantFileName } from './tenancy.ts';
+import { mergeToSharedFile, tenantTables } from './tenant-files.ts';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { acquireRuntimeLock } from './runtime-lock.ts';
@@ -32,6 +35,7 @@ const resetTables = [
 export async function resetStudioData(directory: string, keepUser?: string) {
   const unlock = await acquireRuntimeLock(join(directory, 'runtime.lock'));
   let db: DatabaseSync | undefined;
+  const tenants: { id: string; db: DatabaseSync }[] = [];
   try {
     db = new DatabaseSync(join(directory, 'studio.sqlite'));
     db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
@@ -50,7 +54,23 @@ export async function resetStudioData(directory: string, keepUser?: string) {
       .prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'")
       .all()
       .map((row) => String(row.name));
-    const known = new Set<string>(['users', ...resetTables]);
+    // A split studio keeps each application in tenants/; reset moves those files into the backup.
+    const separate =
+      names.includes('meta') &&
+      db.prepare("SELECT value FROM meta WHERE key='tenancy'").get()?.value === 'separate';
+    if (separate)
+      for (const row of db.prepare('SELECT id FROM tenants ORDER BY rowid').all()) {
+        const id = String(row.id),
+          path = join(directory, 'tenants', tenantFileName(id));
+        assert(existsSync(path), `Application database for ${id} is missing.`);
+        const tenant = new DatabaseSync(path);
+        tenants.push({ id, db: tenant });
+        assert(
+          tenant.prepare('PRAGMA integrity_check').get()!.integrity_check === 'ok',
+          `Application database for ${id} failed its integrity check.`,
+        );
+      }
+    const known = new Set<string>(['users', 'meta', ...resetTables]);
     assert(
       names.every((name) => known.has(name)),
       'Unknown database tables exist. Review them before resetting.',
@@ -65,7 +85,18 @@ export async function resetStudioData(directory: string, keepUser?: string) {
     await mkdir(backupDirectory, { recursive: true });
     const filename = 'before-reset-' + Date.now() + '-' + randomUUID().slice(0, 8) + '.sqlite';
     const backupPath = join(backupDirectory, filename);
-    await backup(db, backupPath);
+    for (const tenant of tenants)
+      for (const table of tenantTables) {
+        const exists = tenant.db
+          .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?")
+          .get(table);
+        if (!exists) continue;
+        before[table] =
+          (before[table] ?? 0) +
+          Number(tenant.db.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get()!.n);
+      }
+    if (separate) await mergeToSharedFile(db, tenants, backupPath);
+    else await backup(db, backupPath);
     try {
       await copyFile(join(directory, 'connector-vault.key'), backupPath + '.connector-vault.key');
     } catch (error: any) {
@@ -99,8 +130,23 @@ export async function resetStudioData(directory: string, keepUser?: string) {
       throw error;
     }
     db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-    return { backup: backupPath, before, keptUsers: 1, apps: 0, records: 0, sessionsRevoked: true };
+    let tenantFiles: string | null = null;
+    if (separate) {
+      for (const tenant of tenants.splice(0)) tenant.db.close();
+      tenantFiles = backupPath + '.tenants';
+      await rename(join(directory, 'tenants'), tenantFiles);
+    }
+    return {
+      backup: backupPath,
+      tenantFiles,
+      before,
+      keptUsers: 1,
+      apps: 0,
+      records: 0,
+      sessionsRevoked: true,
+    };
   } finally {
+    for (const tenant of tenants) tenant.db.close();
     db?.close();
     await unlock();
   }

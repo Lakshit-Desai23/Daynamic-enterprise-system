@@ -226,7 +226,7 @@ test('offline restore keeps a safety copy, restores data, revokes sessions and r
   const database = new Store(join(dir, 'studio.sqlite'));
   try {
     assert.equal(database.get(d.id, 'leads', row.id).values.name, 'Before backup');
-    assert.equal(database.db.prepare('SELECT COUNT(*) AS n FROM sessions').get()!.n, 0);
+    assert.equal(database.control().prepare('SELECT COUNT(*) AS n FROM sessions').get()!.n, 0);
   } finally {
     database.close();
   }

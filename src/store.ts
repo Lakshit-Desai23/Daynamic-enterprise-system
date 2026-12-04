@@ -1,6 +1,7 @@
 import { matches } from './predicates.ts';
 import type { DatabaseSync } from 'node:sqlite';
-import { DatabaseRouter } from './tenancy.ts';
+import { DatabaseRouter, metaSchema, recordedLayout } from './tenancy.ts';
+import type { Layout } from './tenancy.ts';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { assert } from './errors.ts';
@@ -30,15 +31,24 @@ export class Store {
   /**
    * `tenancy` 'shared' keeps every application in one file (the default). 'separate' gives each
    * application its own database: in memory for ':memory:', else under `tenants/` beside the
-   * control file. FORMA_TENANCY=separate selects it when no option is passed (used by tests).
+   * control file. An existing file always opens in the layout recorded in it; asking for the other
+   * layout is refused. FORMA_TENANCY=separate selects the layout of new databases (used by tests).
    */
-  constructor(path = ':memory:', tenancy?: 'shared' | 'separate') {
-    const separate = (tenancy ?? process.env.FORMA_TENANCY) === 'separate';
+  constructor(path = ':memory:', tenancy?: Layout) {
+    const recorded = recordedLayout(path);
+    assert(
+      !tenancy || !recorded || tenancy === recorded,
+      `This database uses the ${recorded} layout and cannot be opened as ${tenancy}.`,
+    );
+    const layout: Layout =
+        recorded ?? tenancy ?? (process.env.FORMA_TENANCY === 'separate' ? 'separate' : 'shared'),
+      separate = layout === 'separate';
     this.router = new DatabaseRouter({
       control: path,
       tenantDirectory: separate && path !== ':memory:' ? join(dirname(path), 'tenants') : null,
       shared: !separate,
       controlSchema:
+        metaSchema +
         'CREATE TABLE IF NOT EXISTS tenants (id TEXT PRIMARY KEY, created TEXT NOT NULL);',
       tenantSchema: '',
     });
@@ -51,6 +61,9 @@ export class Store {
       ${auditTable}
       CREATE TABLE IF NOT EXISTS definition_versions (app TEXT NOT NULL, revision INTEGER NOT NULL, definition TEXT NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(app,revision));
       CREATE TABLE IF NOT EXISTS releases (id TEXT PRIMARY KEY, app TEXT NOT NULL, revision INTEGER NOT NULL, models TEXT NOT NULL, hash TEXT NOT NULL, archive BLOB NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL);`);
+    this.router.control
+      .prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('tenancy', ?)")
+      .run(layout);
     if (!this.router.shared) this.addControlSchema(auditTable);
     if (this.router.shared)
       this.db.exec(
@@ -77,6 +90,9 @@ export class Store {
    * Table that control-plane rows reference for an application: the shared `apps` table, or the
    * `tenants` registry when each application has its own database.
    */
+  get layout(): Layout {
+    return this.router.shared ? 'shared' : 'separate';
+  }
   get registryTable() {
     return this.router.shared ? 'apps' : 'tenants';
   }
