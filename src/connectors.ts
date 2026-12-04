@@ -57,7 +57,8 @@ export class ConnectorVault {
     }
   }
   get(app: string) {
-    const row = this.store.db
+    const row = this.store
+      .tenant(app)
       .prepare('SELECT config,secret FROM connectors WHERE app=? AND type=?')
       .get(app, 'whatsapp');
     return row
@@ -83,7 +84,8 @@ export class ConnectorVault {
       input.token === undefined || (typeof input.token === 'string' && input.token.length <= 4096),
       'Invalid connector token.',
     );
-    const old = this.store.db
+    const old = this.store
+      .tenant(app)
       .prepare('SELECT secret FROM connectors WHERE app=? AND type=?')
       .get(app, 'whatsapp');
     let secret = (old?.secret as string) || '';
@@ -102,7 +104,8 @@ export class ConnectorVault {
       phoneNumberId: input.phoneNumberId,
       apiVersion: input.apiVersion,
     };
-    this.store.db
+    this.store
+      .tenant(app)
       .prepare(
         'INSERT INTO connectors VALUES (?,?,?,?) ON CONFLICT(app,type) DO UPDATE SET config=excluded.config,secret=excluded.secret',
       )
@@ -130,7 +133,8 @@ export class ConnectorVault {
         accepted: false,
         message: 'Test mode: no network request was made.',
       };
-    const row = this.store.db
+    const row = this.store
+      .tenant(app)
       .prepare('SELECT secret FROM connectors WHERE app=? AND type=?')
       .get(app, 'whatsapp');
     assert(

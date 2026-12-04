@@ -85,7 +85,8 @@ export function pageData(store: Store, d: Definition, actor: string | Principal,
           const m = d.models.find((m) => m.id === w.model)!;
           return {
             ...w,
-            rows: store.db
+            rows: store
+              .tenant(d.id)
               .prepare(`SELECT * FROM records WHERE ${sql} ORDER BY created DESC,id LIMIT 5`)
               .all(...args)
               .map((r) => {
@@ -102,13 +103,15 @@ export function pageData(store: Store, d: Definition, actor: string | Principal,
           return {
             ...w,
             value:
-              store.db
+              store
+                .tenant(d.id)
                 .prepare(`SELECT ${aggregate} AS value FROM records WHERE ${sql}`)
                 .get(...aggregateArgs, ...args)!.value ?? 0,
           };
         return {
           ...w,
-          rows: store.db
+          rows: store
+            .tenant(d.id)
             .prepare(
               `SELECT COALESCE(CAST(json_extract(payload,?) AS TEXT),'(empty)') AS label,${aggregate} AS value FROM records WHERE ${sql} GROUP BY label ORDER BY value DESC,label LIMIT 100`,
             )
@@ -188,7 +191,8 @@ export function runRecordAction(
           }),
         )
         .digest('hex'),
-      previous = store.db
+      previous = store
+        .tenant(d.id)
         .prepare('SELECT * FROM local_action_runs WHERE app=? AND actor=? AND key=?')
         .get(d.id, actorId(actor), input.key);
     if (previous) {
@@ -234,7 +238,8 @@ export function runRecordAction(
       }
     }
     const result = { record: store.get(d.id, model, record), created };
-    store.db
+    store
+      .tenant(d.id)
       .prepare('INSERT INTO local_action_runs VALUES (?,?,?,?,?)')
       .run(d.id, actorId(actor), input.key, fingerprint, JSON.stringify(result));
     store.audit(d.id, actor, 'action.executed', model, record, { action: action.id, created });
@@ -271,10 +276,14 @@ export async function experienceApi(
   }
   if (resource === 'onboarding') {
     if (req.method === 'GET') {
-      const profile = store.db.prepare('SELECT profile FROM app_profiles WHERE app=?').get(d.id);
+      const profile = store
+        .tenant(d.id)
+        .prepare('SELECT profile FROM app_profiles WHERE app=?')
+        .get(d.id);
       json(res, {
         profile: profile ? JSON.parse(profile.profile as string) : {},
-        completed: store.db
+        completed: store
+          .tenant(d.id)
           .prepare('SELECT step FROM onboarding_progress WHERE app=? AND user=? AND done=1')
           .all(d.id, actor.userId)
           .map((r) => r.step),
@@ -295,7 +304,8 @@ export async function experienceApi(
             Object.values(profile).every((v) => typeof v === 'string' && v.length <= 500),
           'Invalid company profile.',
         );
-        store.db
+        store
+          .tenant(d.id)
           .prepare(
             'INSERT INTO app_profiles VALUES (?,?) ON CONFLICT(app) DO UPDATE SET profile=excluded.profile',
           )
@@ -308,7 +318,8 @@ export async function experienceApi(
           ) && typeof input.done === 'boolean',
           'Choose an available onboarding step.',
         );
-        store.db
+        store
+          .tenant(d.id)
           .prepare(
             'INSERT INTO onboarding_progress VALUES (?,?,?,?) ON CONFLICT(app,user,step) DO UPDATE SET done=excluded.done',
           )
@@ -331,7 +342,8 @@ export async function experienceApi(
     if (!download) {
       json(
         res,
-        store.db
+        store
+          .tenant(d.id)
           .prepare(
             'SELECT id,name,mime,size,at FROM attachments WHERE app=? AND model=? AND record=? ORDER BY at',
           )
@@ -339,7 +351,8 @@ export async function experienceApi(
       );
       return true;
     }
-    const file = store.db
+    const file = store
+      .tenant(d.id)
       .prepare('SELECT * FROM attachments WHERE app=? AND model=? AND record=? AND id=?')
       .get(d.id, model, id, download);
     assert(file, 'File not found.', 404);
@@ -356,12 +369,13 @@ export async function experienceApi(
   const input = await body(req);
   if (req.method === 'DELETE') {
     assert(typeof input.file === 'string', 'Choose a file.');
-    const file = store.db
+    const file = store
+      .tenant(d.id)
       .prepare('SELECT id FROM attachments WHERE app=? AND model=? AND record=? AND id=?')
       .get(d.id, model, id, input.file);
     assert(file, 'File not found.', 404);
     store.transaction(() => {
-      store.db.prepare('DELETE FROM attachments WHERE id=?').run(input.file);
+      store.tenant(d.id).prepare('DELETE FROM attachments WHERE id=?').run(input.file);
       store.audit(d.id, actor, 'file.deleted', model, id, { file: input.file });
     });
     json(res, { ok: true });
@@ -382,14 +396,16 @@ export async function experienceApi(
   assert(content.length > 0 && content.length <= 500000, 'Maximum attachment size is 500 KB.');
   const hash = createHash('sha256').update(content).digest('hex');
   const file = store.transaction(() => {
-    const existing = store.db
+    const existing = store
+      .tenant(d.id)
       .prepare(
         'SELECT id,name,size FROM attachments WHERE app=? AND model=? AND record=? AND name=? AND hash=?',
       )
       .get(d.id, model, id, input.name, hash);
     if (existing) return existing;
     const used = Number(
-      store.db
+      store
+        .tenant(d.id)
         .prepare('SELECT COALESCE(SUM(size),0) AS size FROM attachments WHERE app=?')
         .get(d.id)!.size,
     );
@@ -399,7 +415,8 @@ export async function experienceApi(
       413,
     );
     const fileId = randomUUID();
-    store.db
+    store
+      .tenant(d.id)
       .prepare('INSERT INTO attachments VALUES (?,?,?,?,?,?,?,?,?,?,?)')
       .run(
         fileId,

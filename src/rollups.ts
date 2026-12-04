@@ -100,7 +100,8 @@ export function calculateRecord(
     }
     const expression =
       r.operation === 'count' ? 'COUNT(*)' : 'COALESCE(SUM(json_extract(payload,?)),0)';
-    const result = store.db
+    const result = store
+      .tenant(d.id)
       .prepare(`SELECT ${expression} AS value FROM records WHERE ${where}`)
       .get(...(r.operation === 'sum' ? ['$.' + r.field] : []), ...args)!;
     const value = Number(result.value);
@@ -133,12 +134,14 @@ export function refreshRollups(
         values = calculateRecord(store, d, parent, original.values, id);
       store.validate(d, parent, values, id);
       if (JSON.stringify(values) === JSON.stringify(original.values)) continue;
-      store.db
+      store
+        .tenant(d.id)
         .prepare(
           'UPDATE records SET payload=?,revision=revision+1,updated=? WHERE app=? AND model=? AND id=?',
         )
         .run(JSON.stringify(values), new Date().toISOString(), d.id, parent.id, id);
-      store.db
+      store
+        .tenant(d.id)
         .prepare('DELETE FROM record_origins WHERE app=? AND model=? AND record=?')
         .run(d.id, parent.id, id);
       store.audit(d.id, actor, 'record.rollup_updated', parent.id, id, {

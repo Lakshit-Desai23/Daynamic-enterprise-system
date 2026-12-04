@@ -89,7 +89,8 @@ function transform(store: Store, p: ReturnType<typeof prepare>) {
   for (const row of p.records.toSorted((a, b) => order.indexOf(a.model) - order.indexOf(b.model))) {
     const m = p.next.models.find((m) => m.id === row.model);
     if (!m) {
-      store.db
+      store
+        .tenant(p.old.id)
         .prepare('DELETE FROM records WHERE app=? AND model=? AND id=?')
         .run(p.old.id, row.model, row.id);
       removed++;
@@ -103,7 +104,8 @@ function transform(store: Store, p: ReturnType<typeof prepare>) {
         values[field] = value;
     values = calculateRecord(store, p.next, m, values, row.id);
     if (JSON.stringify(values) !== JSON.stringify(row.values)) {
-      store.db
+      store
+        .tenant(p.old.id)
         .prepare(
           'UPDATE records SET payload=?,revision=revision+1,updated=? WHERE app=? AND model=? AND id=?',
         )
@@ -117,8 +119,10 @@ function transform(store: Store, p: ReturnType<typeof prepare>) {
   return { updated, removed };
 }
 export function previewMigration(store: Store, app: string, input: MigrationInput) {
-  const p = prepare(store, app, input);
-  store.db.exec('BEGIN IMMEDIATE');
+  const p = prepare(store, app, input),
+    db = store.tenant(app);
+  // A rollback-only transaction: the projection is computed and then discarded.
+  db.exec('BEGIN IMMEDIATE');
   try {
     const counts = transform(store, p);
     return {
@@ -130,14 +134,18 @@ export function previewMigration(store: Store, app: string, input: MigrationInpu
       ...counts,
     };
   } finally {
-    store.db.exec('ROLLBACK');
+    db.exec('ROLLBACK');
   }
 }
-export async function databaseBackup(store: Store, directory: string) {
+/**
+ * Backs up one application's database, or the main database when no application is given. With
+ * shared tenancy the main database already contains every application.
+ */
+export async function databaseBackup(store: Store, directory: string, app?: string) {
   await mkdir(directory, { recursive: true });
-  const filename = `forma-${Date.now()}-${randomUUID().slice(0, 8)}.sqlite`;
+  const filename = `forma-${app ? app + '-' : ''}${Date.now()}-${randomUUID().slice(0, 8)}.sqlite`;
   const target = join(directory, filename);
-  await backup(store.db, target);
+  await backup(app ? store.tenant(app) : store.db, target);
   return { filename, target };
 }
 export async function applyMigration(
@@ -153,7 +161,7 @@ export async function applyMigration(
     'Migration preview expired. Preview again before applying.',
     409,
   );
-  const saved = await databaseBackup(store, directory);
+  const saved = await databaseBackup(store, directory, app);
   return store.transaction(() => {
     const p = prepare(store, app, input);
     assert(
@@ -163,7 +171,10 @@ export async function applyMigration(
     );
     const counts = transform(store, p);
     p.next.revision = p.old.revision + 1;
-    store.db.prepare('UPDATE apps SET definition=? WHERE id=?').run(JSON.stringify(p.next), app);
+    store
+      .tenant(app)
+      .prepare('UPDATE apps SET definition=? WHERE id=?')
+      .run(JSON.stringify(p.next), app);
     store.version(p.next, actor);
     store.audit(app, actor, 'migration.applied', null, null, {
       revision: p.next.revision,
@@ -186,13 +197,15 @@ export function saveRelease(
   const id = randomUUID(),
     hash = createHash('sha256').update(archive).digest('hex'),
     at = new Date().toISOString();
-  store.db
+  store
+    .tenant(app)
     .prepare('INSERT INTO releases VALUES (?,?,?,?,?,?,?,?)')
     .run(id, app, revision, JSON.stringify(models), hash, archive, actor, at);
   return { id, revision, models, hash, at };
 }
 export function releases(store: Store, app: string) {
-  return store.db
+  return store
+    .tenant(app)
     .prepare(
       'SELECT id,revision,models,hash,actor,at FROM releases WHERE app=? ORDER BY at DESC LIMIT 50',
     )

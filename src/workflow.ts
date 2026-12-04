@@ -71,11 +71,13 @@ export function transition(
     if ((t.approvals || 1) > 1) {
       const required = t.approvals!,
         params = [app, model, record, w.id, t.id, d.revision, row.revision],
-        inserted = store.db
+        inserted = store
+          .tenant(app)
           .prepare('INSERT OR IGNORE INTO workflow_votes VALUES (?,?,?,?,?,?,?,?,?)')
           .run(...params, actorId(actor), new Date().toISOString());
       const count = Number(
-        store.db
+        store
+          .tenant(app)
           .prepare(
             'SELECT COUNT(*) AS n FROM workflow_votes WHERE app=? AND model=? AND record=? AND workflow=? AND transition=? AND schema=? AND revision=?',
           )

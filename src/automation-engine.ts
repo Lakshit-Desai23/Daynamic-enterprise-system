@@ -69,7 +69,8 @@ export class AutomationEngine {
   enqueue(app: string, rule: Automation, row: RecordRow | null, dedupe: string, origin = dedupe) {
     const id = randomUUID(),
       at = new Date(this.now()).toISOString();
-    this.store.db
+    this.store
+      .tenant(app)
       .prepare(
         'INSERT OR IGNORE INTO jobs(id,app,rule,record,kind,status,available,expected,dedupe,payload,created,updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
       )
@@ -98,11 +99,13 @@ export class AutomationEngine {
           const fingerprint = hash(rule),
             start = Date.parse(rule.schedule!.startsAt),
             interval = rule.schedule!.minutes * 60000;
-          let state = this.store.db
+          let state = this.store
+            .tenant(d.id)
             .prepare('SELECT * FROM automation_schedules WHERE app=? AND rule=?')
             .get(d.id, rule.id);
           if (!state || state.hash !== fingerprint) {
-            this.store.db
+            this.store
+              .tenant(d.id)
               .prepare(
                 'INSERT INTO automation_schedules VALUES (?,?,?,?) ON CONFLICT(app,rule) DO UPDATE SET hash=excluded.hash,next=excluded.next',
               )
@@ -113,7 +116,8 @@ export class AutomationEngine {
           if (due > now) continue;
           this.enqueue(d.id, rule, null, `schedule:${d.id}:${rule.id}:${fingerprint}:${due}`);
           const next = due + (Math.floor((now - due) / interval) + 1) * interval;
-          this.store.db
+          this.store
+            .tenant(d.id)
             .prepare('UPDATE automation_schedules SET next=? WHERE app=? AND rule=?')
             .run(next, d.id, rule.id);
         }
@@ -192,31 +196,51 @@ export class AutomationEngine {
   }
   recover() {
     const now = this.now();
-    this.store.db
-      .prepare(
-        "UPDATE jobs SET status=CASE WHEN sending=1 THEN 'uncertain' ELSE 'queued' END,error=CASE WHEN sending=1 THEN 'Worker stopped during external delivery. Review before retrying.' ELSE error END,owner=NULL,lease=NULL,updated=? WHERE status='running' AND lease<=?",
-      )
-      .run(new Date(now).toISOString(), now);
-  }
-  claim(): any {
-    return this.store.transaction(() => {
-      const row = this.store.db
+    for (const d of this.store.apps())
+      this.store
+        .tenant(d.id)
         .prepare(
-          "SELECT * FROM jobs WHERE status='queued' AND available<=? ORDER BY available,created,rowid LIMIT 1",
+          "UPDATE jobs SET status=CASE WHEN sending=1 THEN 'uncertain' ELSE 'queued' END,error=CASE WHEN sending=1 THEN 'Worker stopped during external delivery. Review before retrying.' ELSE error END,owner=NULL,lease=NULL,updated=? WHERE app=? AND status='running' AND lease<=?",
         )
-        .get(this.now());
-      if (!row) return null;
+        .run(new Date(now).toISOString(), d.id, now);
+  }
+  /** Claims the earliest ready job across every application's database. */
+  claim(): any {
+    let row: Record<string, any> | undefined;
+    for (const d of this.store.apps()) {
+      const candidate = this.store
+        .tenant(d.id)
+        .prepare(
+          "SELECT * FROM jobs WHERE app=? AND status='queued' AND available<=? ORDER BY available,created,rowid LIMIT 1",
+        )
+        .get(d.id, this.now());
+      if (
+        candidate &&
+        (!row ||
+          Number(candidate.available) < Number(row.available) ||
+          (Number(candidate.available) === Number(row.available) &&
+            String(candidate.created) < String(row.created)))
+      )
+        row = candidate;
+    }
+    if (!row) return null;
+    const found = row;
+    return this.store.transaction(() => {
       const owner = randomUUID();
-      this.store.db
+      const claimed = this.store
+        .tenant(found.app)
         .prepare(
           "UPDATE jobs SET status='running',attempts=attempts+1,lease=?,owner=?,updated=? WHERE id=? AND status='queued'",
         )
-        .run(this.now() + 60000, owner, new Date(this.now()).toISOString(), row.id);
-      return { ...row, attempts: Number(row.attempts) + 1, owner };
+        .run(this.now() + 60000, owner, new Date(this.now()).toISOString(), found.id);
+      // Another worker may have claimed it between the scan and this update.
+      if (Number(claimed.changes) !== 1) return null;
+      return { ...found, attempts: Number(found.attempts) + 1, owner };
     });
   }
   finish(job: any, status: string, error: string | null = null) {
-    this.store.db
+    this.store
+      .tenant(job.app)
       .prepare(
         'UPDATE jobs SET status=?,error=?,owner=NULL,lease=NULL,sending=0,updated=? WHERE id=? AND owner=?',
       )
@@ -235,7 +259,10 @@ export class AutomationEngine {
       409,
     );
     this.store.authorize(d, rule.model, rule.runAs, 'read');
-    const lease = this.store.db.prepare('SELECT status,owner FROM jobs WHERE id=?').get(job.id);
+    const lease = this.store
+      .tenant(job.app)
+      .prepare('SELECT status,owner FROM jobs WHERE id=?')
+      .get(job.id);
     assert(
       lease?.status === 'running' && lease.owner === job.owner,
       'Job lease is no longer owned.',
@@ -244,13 +271,15 @@ export class AutomationEngine {
     return d;
   }
   checkpoint(job: any, index: number, result: unknown, expected: number | null) {
-    const row = this.store.db
+    const row = this.store
+      .tenant(job.app)
       .prepare('SELECT results FROM jobs WHERE id=? AND owner=?')
       .get(job.id, job.owner);
     assert(row, 'Job lease was lost.', 409);
     const results = JSON.parse(row.results as string);
     results.push(result);
-    this.store.db
+    this.store
+      .tenant(job.app)
       .prepare(
         'UPDATE jobs SET progress=?,results=?,expected=?,sending=0,lease=?,updated=? WHERE id=? AND owner=?',
       )
@@ -268,7 +297,8 @@ export class AutomationEngine {
   currentRecord(job: any, rule: Automation, origin: string) {
     const row = this.store.get(job.app, rule.model, job.record);
     if (row.revision !== job.expected) {
-      const source = this.store.db
+      const source = this.store
+        .tenant(job.app)
         .prepare('SELECT origin,revision FROM record_origins WHERE app=? AND model=? AND record=?')
         .get(job.app, rule.model, job.record);
       assert(
@@ -276,7 +306,8 @@ export class AutomationEngine {
         'Record changed after this job was queued.',
         409,
       );
-      this.store.db
+      this.store
+        .tenant(job.app)
         .prepare('UPDATE jobs SET expected=? WHERE id=? AND owner=?')
         .run(row.revision, job.id, job.owner);
       job.expected = row.revision;
@@ -349,13 +380,15 @@ export class AutomationEngine {
               role?.permissions.some((p) => p.model === rule.model && p.read),
               'Recipient role no longer has model read access.',
             );
-            const users = this.store.db
+            const users = this.store
+              .control()
               .prepare(
                 "SELECT DISTINCT u.id FROM users u LEFT JOIN memberships m ON m.user=u.id AND m.app=? WHERE u.enabled=1 AND (m.role=? OR (u.studio_admin=1 AND ?='admin'))",
               )
               .all(job.app, action.role, action.role);
             for (const user of users)
-              this.store.db
+              this.store
+                .tenant(job.app)
                 .prepare('INSERT OR IGNORE INTO notifications VALUES (?,?,?,?,?,?,?,0,?,?,?)')
                 .run(
                   randomUUID(),
@@ -373,7 +406,8 @@ export class AutomationEngine {
           });
         } else {
           assert(this.delivery, 'WhatsApp delivery is not configured.');
-          this.store.db
+          this.store
+            .tenant(job.app)
             .prepare('UPDATE jobs SET sending=1,lease=? WHERE id=? AND owner=?')
             .run(this.now() + 60000, job.id, job.owner);
           const result = await this.delivery(job.app, action, row.values, job.id + ':' + index);
@@ -391,7 +425,8 @@ export class AutomationEngine {
       if (error?.constructor?.name === 'ExternalOutcomeError')
         this.finish(job, 'uncertain', message);
       else if (error?.constructor?.name === 'RetryableDeliveryError' && job.attempts < 5) {
-        this.store.db
+        this.store
+          .tenant(job.app)
           .prepare(
             "UPDATE jobs SET status='queued',available=?,owner=NULL,lease=NULL,sending=0,error=?,updated=? WHERE id=? AND owner=?",
           )
@@ -437,7 +472,8 @@ export class AutomationEngine {
     this.store.onEvent = undefined;
   }
   jobs(app: string) {
-    return this.store.db
+    return this.store
+      .tenant(app)
       .prepare(
         'SELECT id,rule,record,kind,status,attempts,progress,results,error,created,updated FROM jobs WHERE app=? ORDER BY created DESC LIMIT 100',
       )
@@ -445,7 +481,10 @@ export class AutomationEngine {
       .map((j) => ({ ...(j as JobRow), results: JSON.parse(j.results as string) as unknown[] }));
   }
   retry(app: string, id: string, confirmDuplicate = false) {
-    const row = this.store.db.prepare('SELECT * FROM jobs WHERE app=? AND id=?').get(app, id);
+    const row = this.store
+      .tenant(app)
+      .prepare('SELECT * FROM jobs WHERE app=? AND id=?')
+      .get(app, id);
     assert(
       row && ['failed', 'uncertain', 'cancelled'].includes(row.status as string),
       'Only terminal unsuccessful jobs can be retried.',
@@ -454,14 +493,16 @@ export class AutomationEngine {
       row.status !== 'uncertain' || confirmDuplicate,
       'This outcome is unknown. Explicitly accept possible duplicate delivery before retrying.',
     );
-    this.store.db
+    this.store
+      .tenant(app)
       .prepare(
         "UPDATE jobs SET status='queued',available=?,owner=NULL,lease=NULL,sending=0,error=NULL,attempts=0,updated=? WHERE app=? AND id=?",
       )
       .run(this.now(), new Date(this.now()).toISOString(), app, id);
   }
   cancel(app: string, id: string) {
-    const result = this.store.db
+    const result = this.store
+      .tenant(app)
       .prepare(
         "UPDATE jobs SET status='cancelled',error='Cancelled by operator.',updated=? WHERE app=? AND id=? AND status='queued'",
       )
@@ -475,7 +516,8 @@ export class AutomationEngine {
           .find((r) => r.id === role)
           ?.permissions.filter((p) => p.read)
           .map((p) => p.model) || [];
-    return this.store.db
+    return this.store
+      .tenant(app)
       .prepare(
         'SELECT id,model,record,title,message,is_read,at FROM notifications WHERE app=? AND user=? ORDER BY at DESC LIMIT 100',
       )
@@ -483,7 +525,8 @@ export class AutomationEngine {
       .filter((n) => models.includes(n.model as string));
   }
   markRead(app: string, user: string, id: string) {
-    this.store.db
+    this.store
+      .tenant(app)
       .prepare('UPDATE notifications SET is_read=1 WHERE app=? AND user=? AND id=?')
       .run(app, user, id);
   }

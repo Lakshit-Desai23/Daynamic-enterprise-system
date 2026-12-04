@@ -43,11 +43,15 @@ export function queryRecords(
     values.push(`$.${field}`, filter);
   }
   const total = Number(
-    store.db.prepare(`SELECT COUNT(*) AS n FROM records WHERE ${where}`).get(...values)!.n,
+    store
+      .tenant(app)
+      .prepare(`SELECT COUNT(*) AS n FROM records WHERE ${where}`)
+      .get(...values)!.n,
   );
   const order = sort ? `json_extract(payload,?) ${direction.toUpperCase()},id` : 'created DESC,id';
   const args = [...values, ...(sort ? [`$.${sort}`] : []), size, (page - 1) * size];
-  const rows = store.db
+  const rows = store
+    .tenant(app)
     .prepare(`SELECT * FROM records WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
     .all(...args)
     .map((r) => store.decode(r));
@@ -84,7 +88,8 @@ export function report(
     app,
     model,
   ];
-  return store.db
+  return store
+    .tenant(app)
     .prepare(
       `SELECT ${groupExpr} AS label,${metricExpr} AS value,COUNT(*) AS records FROM records WHERE app=? AND model=? GROUP BY label ORDER BY records DESC,label LIMIT 100`,
     )
