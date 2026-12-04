@@ -34,7 +34,7 @@ test('generated standalone app runs from a folder with spaces and enforces permi
     child.stderr.on('data', (b: Buffer) => (errors += b.toString()));
     return new Promise<string>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Server timeout: ' + errors)), 15000);
-      child.once('exit', (code) => {
+      child.once('exit', (code: number | null) => {
         clearTimeout(timer);
         reject(new Error('Server exited ' + code + ': ' + errors));
       });

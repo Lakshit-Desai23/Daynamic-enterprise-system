@@ -65,7 +65,7 @@ function filteredWhere(d: Definition, model: string, c?: Condition) {
       sql += ` AND ${c.operator === 'neq' ? 'COALESCE(CAST(' + expression + " AS TEXT),'')" : 'CAST(' + expression + ' AS TEXT)'} ${c.operator === 'eq' ? '=' : '!='} ?`;
       args.push('$.' + c.field, String(value));
     } else {
-      sql += ` AND ${expression} ${{ gt: '>', gte: '>=', lt: '<', lte: '<=' }[c.operator]} ?`;
+      sql += ` AND ${expression} ${{ gt: '>', gte: '>=', lt: '<', lte: '<=' }[c.operator as 'gt' | 'gte' | 'lt' | 'lte']} ?`;
       args.push('$.' + c.field, Number(value));
     }
   }

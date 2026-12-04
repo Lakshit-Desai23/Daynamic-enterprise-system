@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, createHash } from 'node:crypto';
-import { promisify } from 'node:util';
+import type { ScryptOptions } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Store } from './store.ts';
 import { assert } from './errors.ts';
@@ -19,7 +19,10 @@ export const roleOf = (actor: string | Principal) =>
 export const actorId = (actor: string | Principal) =>
   typeof actor === 'string' ? actor : actor.userId;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
-const scryptAsync = promisify(scrypt);
+const scryptAsync = (password: string, salt: string, keylen: number, options: ScryptOptions) =>
+  new Promise<Buffer>((resolve, reject) =>
+    scrypt(password, salt, keylen, options, (error, key) => (error ? reject(error) : resolve(key))),
+  );
 export async function passwordHash(password: unknown): Promise<string> {
   assert(
     typeof password === 'string' && password.length >= 12 && password.length <= 128,

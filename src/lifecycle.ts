@@ -197,5 +197,14 @@ export function releases(store: Store, app: string) {
       'SELECT id,revision,models,hash,actor,at FROM releases WHERE app=? ORDER BY at DESC LIMIT 50',
     )
     .all(app)
-    .map((r) => ({ ...r, models: JSON.parse(r.models as string) }));
+    .map((r) => ({ ...(r as ReleaseRow), models: JSON.parse(r.models as string) as string[] }));
 }
+
+export type ReleaseRow = {
+  id: string;
+  revision: number;
+  models: string;
+  hash: string;
+  actor: string;
+  at: string;
+};

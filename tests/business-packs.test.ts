@@ -98,11 +98,11 @@ test('installation preview preserves customized definitions and permissions, rep
 test('pack additions with existing required-field gaps go through the migration preview', () => {
   const d = businessPack('erp', 'Legacy', ['masters']),
     s = new Store();
-  d.models.find((m) => m.id === 'products').fields = d.models
-    .find((m) => m.id === 'products')
+  d.models.find((m) => m.id === 'products')!.fields = d.models
+    .find((m) => m.id === 'products')!
     .fields.filter((f) => !['unit', 'active'].includes(f.id));
-  d.models.find((m) => m.id === 'products').screen.visible = d.models
-    .find((m) => m.id === 'products')
+  d.models.find((m) => m.id === 'products')!.screen.visible = d.models
+    .find((m) => m.id === 'products')!
     .screen.visible.filter((id) => !['unit', 'active'].includes(id));
   try {
     s.addApp(d);

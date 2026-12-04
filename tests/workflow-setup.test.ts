@@ -54,7 +54,7 @@ test('guided setup excludes controlled fields, preserves existing options and ac
     options: ['Waiting', 'Reviewed'],
   });
   assert.deepEqual(
-    availableStateFields(d, model).map((f) => f.id),
+    availableStateFields(d, model).map((f: { id: string }) => f.id),
     ['review'],
   );
   const result = prepareWorkflow(d, {

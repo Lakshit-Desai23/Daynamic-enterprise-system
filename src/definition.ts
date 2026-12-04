@@ -147,8 +147,8 @@ export function validateDefinition(input: unknown): Definition {
     for (const t of w.transitions) {
       assert(
         bounded(t.name) &&
-          state.options.includes(t.from) &&
-          state.options.includes(t.to) &&
+          state.options?.includes(t.from) &&
+          state.options?.includes(t.to) &&
           t.from !== t.to,
         `${w.name}: invalid transition states.`,
       );

@@ -180,10 +180,10 @@ test('global search and page widgets respect model permissions and aggregate the
   assert(viewer.results.every((r) => r.model === 'projects'));
   assert.equal(globalSearch(s, d, 'admin', 'Shared').total, 2);
   const page = pageData(s, d, 'viewer', 'overview');
-  assert.equal(page.widgets.find((w) => w.id === 'count')!.value, 2);
-  assert.equal(page.widgets.find((w) => w.id === 'sum')!.value, 350);
+  assert.equal((page.widgets.find((w) => w.id === 'count') as { value: unknown }).value, 2);
+  assert.equal((page.widgets.find((w) => w.id === 'sum') as { value: unknown }).value, 350);
   assert(!page.widgets.some((w) => w.model === 'tasks'));
-  assert.equal(page.widgets.find((w) => w.id === 'chart')!.rows.length, 2);
+  assert.equal((page.widgets.find((w) => w.id === 'chart') as { rows: unknown[] }).rows.length, 2);
   assert.throws(() => pageData(s, d, 'member', 'overview'), /not available/);
   assert.throws(() => globalSearch(s, d, 'admin', 'x'), /2–100/);
 });
@@ -303,7 +303,7 @@ test('library copies rewire experience models and selective exports include acti
       ),
       copy = library.instantiate(saved.id, 'Client', undefined, 'branch');
     validateDefinition(copy);
-    assert.equal(copy.recordActions![0].steps[1].model, 'branch_tasks');
+    assert.equal((copy.recordActions![0].steps[1] as { model: string }).model, 'branch_tasks');
     assert.equal(copy.pages![0].widgets[0].model, 'branch_projects');
     assert.equal(copy.models[0].form!.related![0].model, 'branch_tasks');
     const blank = preset('blank', 'Install'),

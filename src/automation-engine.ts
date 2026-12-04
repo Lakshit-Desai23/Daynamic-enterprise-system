@@ -443,7 +443,7 @@ export class AutomationEngine {
         'SELECT id,rule,record,kind,status,attempts,progress,results,error,created,updated FROM jobs WHERE app=? ORDER BY created DESC LIMIT 100',
       )
       .all(app)
-      .map((j) => ({ ...j, results: JSON.parse(j.results as string) }));
+      .map((j) => ({ ...(j as JobRow), results: JSON.parse(j.results as string) as unknown[] }));
   }
   retry(app: string, id: string, confirmDuplicate = false) {
     const row = this.store.db.prepare('SELECT * FROM jobs WHERE app=? AND id=?').get(app, id);
@@ -489,3 +489,17 @@ export class AutomationEngine {
       .run(app, user, id);
   }
 }
+
+export type JobRow = {
+  id: string;
+  rule: string;
+  record: string | null;
+  kind: string;
+  status: string;
+  attempts: number;
+  progress: number;
+  results: string;
+  error: string | null;
+  created: string;
+  updated: string;
+};

@@ -14,11 +14,15 @@
     "export": "node scripts/export.ts",
     "restore": "node scripts/restore.ts",
     "export-template": "node scripts/export-template.ts",
-    "format": "prettier --write \"src/**/*.ts\" \"public/**/*.{js,css,html}\" \"scripts/**/*.ts\" \"tests/**/*.ts\" \"docs/**/*.md\" README.md package.json .prettierrc.json",
-    "format:check": "prettier --check \"src/**/*.ts\" \"public/**/*.{js,css,html}\" \"scripts/**/*.ts\" \"tests/**/*.ts\" \"docs/**/*.md\" README.md package.json .prettierrc.json",
-    "reset-data": "node scripts/reset-data.ts"
+    "format": "prettier --write \"src/**/*.ts\" \"public/**/*.{js,css,html}\" \"scripts/**/*.ts\" \"tests/**/*.ts\" \"docs/**/*.md\" README.md package.json .prettierrc.json \"tsconfig*.json\" \".github/**/*.yml\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"public/**/*.{js,css,html}\" \"scripts/**/*.ts\" \"tests/**/*.ts\" \"docs/**/*.md\" README.md package.json .prettierrc.json \"tsconfig*.json\" \".github/**/*.yml\"",
+    "reset-data": "node scripts/reset-data.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "check": "npm run format:check && npm run typecheck && npm test"
   },
   "devDependencies": {
-    "prettier": "3.9.10"
+    "@types/node": "24.19.4",
+    "prettier": "3.9.10",
+    "typescript": "7.0.2"
   }
 }

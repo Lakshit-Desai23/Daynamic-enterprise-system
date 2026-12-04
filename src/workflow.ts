@@ -1,5 +1,5 @@
 import type { Store } from './store.ts';
-import type { Condition, Field } from './types.ts';
+import type { Condition, Field, RecordRow } from './types.ts';
 import { assert } from './errors.ts';
 import { checkRecordLock } from './record-policies.ts';
 import { roleOf, actorId } from './auth.ts';
@@ -36,7 +36,7 @@ export function transition(
   transitionId: string,
   revision: number,
   actor: string | Principal,
-) {
+): RecordRow & { approvalProgress?: { count: number; required: number } } {
   return store.transaction(() => {
     const d = store.definition(app),
       m = store.model(d, model);

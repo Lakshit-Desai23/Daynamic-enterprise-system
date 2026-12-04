@@ -117,7 +117,7 @@ export class Store {
     return this.db
       .prepare('SELECT * FROM audit WHERE app = ? ORDER BY id DESC LIMIT 100')
       .all(app)
-      .map((r) => ({ ...r, detail: JSON.parse(r.detail as string) }));
+      .map((r) => ({ ...(r as AuditRow), detail: JSON.parse(r.detail as string) as unknown }));
   }
   saveDefinition(
     next: Definition,
@@ -440,3 +440,14 @@ export class Store {
     });
   }
 }
+
+export type AuditRow = {
+  id: number;
+  app: string;
+  actor: string;
+  event: string;
+  model: string | null;
+  record: string | null;
+  detail: string;
+  at: string;
+};
