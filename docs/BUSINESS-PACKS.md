@@ -28,27 +28,32 @@ Catalog changes apply to future installations and do not silently overwrite inst
 
 ## Modules
 
-| Pack | Module                 | Models                                                    |
-| ---- | ---------------------- | --------------------------------------------------------- |
-| HRMS | People & organization  | Departments, work locations, employees, holidays          |
-| HRMS | Shifts & attendance    | Shifts, shift assignments, attendance                     |
-| HRMS | Leave management       | Leave types, leave requests, leave balances               |
-| HRMS | Onboarding             | Cases and tasks                                           |
-| HRMS | Expense claims         | Expenses with receipt document links                      |
-| HRMS | Payroll preparation    | Salary structures, payroll runs, payroll items            |
-| HRMS | Exit clearance         | Exit cases and clearance tasks                            |
-| ERP  | Business masters       | Suppliers, products, customers, warehouses                |
-| ERP  | Warehouse inventory    | Product/warehouse balances and signed stock movements     |
-| ERP  | Purchase & receipt     | Purchase orders/lines, goods receipts/lines               |
-| ERP  | Sales & delivery       | Sales orders/lines, deliveries/lines                      |
-| ERP  | Invoices & payments    | Invoices, invoice lines, recorded payments                |
-| SRM  | Supplier directory     | Suppliers, products, supplier contacts                    |
-| SRM  | Supplier onboarding    | Identity, payment-detail and document review checklist    |
-| SRM  | RFQs & quotations      | RFQs/lines, supplier quotations/lines                     |
-| SRM  | Supplier contracts     | Contract dates, ceiling, reviewed terms and document link |
-| SRM  | Delivery & performance | Supplier deliveries, inspections, evaluations, issues     |
+| Pack            | Module                 | Models                                                          |
+| --------------- | ---------------------- | --------------------------------------------------------------- |
+| HRMS            | People & organization  | Departments, work locations, employees, holidays                |
+| HRMS            | Shifts & attendance    | Shifts, shift assignments, attendance                           |
+| HRMS            | Leave management       | Leave types, leave requests, leave balances                     |
+| HRMS            | Onboarding             | Cases and tasks                                                 |
+| HRMS            | Expense claims         | Expenses with receipt document links                            |
+| HRMS            | Payroll preparation    | Salary structures, payroll runs, payroll items                  |
+| HRMS            | Exit clearance         | Exit cases and clearance tasks                                  |
+| ERP             | Business masters       | Suppliers, products, customers, warehouses                      |
+| ERP             | Warehouse inventory    | Product/warehouse balances and signed stock movements           |
+| ERP             | Purchase & receipt     | Purchase orders/lines, goods receipts/lines                     |
+| ERP             | Sales & delivery       | Sales orders/lines, deliveries/lines                            |
+| ERP             | Invoices & payments    | Invoices, invoice lines, recorded payments                      |
+| SRM             | Supplier directory     | Suppliers, products, supplier contacts                          |
+| SRM             | Supplier onboarding    | Identity, payment-detail and document review checklist          |
+| SRM             | RFQs & quotations      | RFQs/lines, supplier quotations/lines                           |
+| SRM             | Supplier contracts     | Contract dates, ceiling, reviewed terms and document link       |
+| SRM             | Delivery & performance | Supplier deliveries, inspections, evaluations, issues           |
+| Real Estate CRM | Projects & inventory   | Projects (with RERA number and possession date), property units |
+| Real Estate CRM | Channel partners       | Brokers and agencies with default commission                    |
+| Real Estate CRM | Leads & follow-ups     | Leads with source, budget and assignment; follow-up history     |
+| Real Estate CRM | Site visits            | Visits, unit shown, attendance and interest rating              |
+| Real Estate CRM | Bookings & payments    | Bookings, payment schedule, receipts, brokerage                 |
 
-The initial templates contain **18 HRMS models, 17 ERP models and 13 SRM models**; edited packs can contain different models and module counts. ERP and SRM share two models when combined without a namespace. Modules have explicit dependency closure. These are operational modules; the domain limits below remain important when configuring a client.
+The initial templates contain **18 HRMS models, 17 ERP models, 13 SRM models and 9 Real Estate CRM models**; edited packs can contain different models and module counts. ERP and SRM share two models when combined without a namespace. Modules have explicit dependency closure. These are operational modules; the domain limits below remain important when configuring a client.
 
 ## Roles
 
@@ -57,6 +62,7 @@ The owner retains administrator access. New pack workspaces give **Team member**
 - HR Manager operates people, attendance, leave, onboarding, expenses and exits, without salary/payroll access by default.
 - Payroll Manager can read organization/employee records, prepare structures/items/runs and submit a run. Payroll Reviewer reads payroll items and can review run transitions; the reviewer cannot edit earnings and deductions on individual items.
 - ERP supplies Supplier Manager, Purchasing Manager, Sales Manager, Inventory Manager and Accountant roles, scoped to their installed model permissions.
+- Real Estate CRM supplies Sales Manager (inventory, partners, leads, visits, bookings and payment schedules), Sales Executive (inventory, partners, leads and visits, without bookings) and Accounts (bookings and receipts; only Accounts and administrators post or void receipts).
 - SRM uses Supplier Manager. Supplier activation requires its review flag; approval of onboarding requires all three review checks.
 
 Permissions are model based. These staff roles do not provide an employee or supplier self-service portal. Row-level ownership and field-level visibility are not implemented. Review permissions against the client's actual staff responsibilities before adding people.
@@ -117,3 +123,22 @@ The catalog, installer and builder editors are omitted. Only relevant optional c
 The v0.4 suite covers module/dependency selection, namespaces, installation conflicts and permission preservation; schema/default previews; signed stock posting/void rollback; invoice calculations and overpayments; child moves/deletes, counts and schema recalculation; HR payroll access and locks; SRM review/inspection checks; and a real exported billing HTTP server without builder assets.
 
 Browser QA uses a disposable database. It checked selected-module workspace creation, rollup editing/saving, safeguard editing/saving, invoice entry, related totals, issued-record locking, and applying SRM additions while preserving a customized billing definition. See `platform-v04.png` and `CURRENT-STATUS.md`.
+
+## Real Estate CRM rules
+
+- A lead moves New → Contacted → Site visit → Negotiation → Won, and can be marked Lost and reopened.
+  Follow-up and next follow-up dates are checked; the channel partner field appears for partner
+  leads.
+- A booking calculates net value (agreement value − discount), brokerage (net value × brokerage %),
+  scheduled, received and outstanding amounts. A discount cannot exceed the agreement value.
+- A booking can be confirmed only when the payment schedule adds up to the net value exactly; the
+  schedule then locks. Scheduling more than the net value is refused.
+- Confirming marks the booking as the unit's active allocation; a second booking on the same unit
+  cannot be confirmed until the first is cancelled. Registered bookings stay allocated.
+- Receipts can be added only to confirmed or registered bookings. Posting a receipt that would make
+  the outstanding balance negative is refused. A booking with posted receipts cannot be cancelled;
+  void the receipts first.
+- Unit status (Available, On hold, Booked, Sold, Blocked) is set by the sales team. It is not
+  changed automatically by bookings.
+- Not included: refunds, GST and stamp-duty calculation, home-loan tracking, agreement or allotment
+  letter generation, and customer self-service.

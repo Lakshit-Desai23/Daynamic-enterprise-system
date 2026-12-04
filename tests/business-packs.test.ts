@@ -32,8 +32,12 @@ function customer(f: ReturnType<typeof fixture>) {
 test('packs validate, resolve selected module dependencies and keep payroll access separate', (t) => {
   assert.deepEqual(
     packCatalog().map((p) => p.id),
-    ['hrms', 'erp', 'srm'],
+    ['hrms', 'erp', 'srm', 'real_estate'],
   );
+  const realty = businessPack('real_estate', 'Realty', undefined, 'branch');
+  assert(realty.models.every((m) => m.id.startsWith('branch_')));
+  assert(realty.workflows.every((w) => w.model.startsWith('branch_')));
+  validateDefinition(realty);
   for (const id of ['hrms', 'erp', 'srm']) {
     const full = businessPack(id, id);
     assert(full.models.length > 10);

@@ -113,7 +113,7 @@ test('studio HTTP API enforces accounts, client membership, CSRF, user audit and
   cookie = ownerCookie;
   csrf = ownerCsrf;
   const catalog = await (await call('/api/packs')).json();
-  assert.equal(catalog.length, 3);
+  assert.equal(catalog.length, 4);
   const packed = await (
     await call('/api/apps', 'POST', {
       name: 'Billing client',

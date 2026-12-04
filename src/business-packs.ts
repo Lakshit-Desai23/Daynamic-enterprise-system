@@ -1133,7 +1133,355 @@ function srm(): Pack {
   };
 }
 
-const packs = [hrms(), erp(), srm()];
+function realEstate(): Pack {
+  const projects = model('re_projects', 'Projects', [
+    code('Project code'),
+    text('title', 'Project name'),
+    text('location', 'Location'),
+    text('rera_number', 'RERA registration number', false),
+    date('launch', 'Launch date', false),
+    date('possession', 'Expected possession', false),
+    state('Planned', 'Launched', 'Completed'),
+    notes(),
+  ]);
+  projects.rules = [
+    { ...dates('possession', 'launch'), message: 'Possession date must be on or after launch.' },
+  ];
+  const units = model(
+    'properties',
+    'Property units',
+    [
+      text('name', 'Unit number'),
+      ref('project', 'Project', 're_projects'),
+      choice('kind', 'Property type', ['Apartment', 'Villa', 'Plot', 'Shop', 'Office']),
+      choice('configuration', 'Configuration', [
+        '1 BHK',
+        '2 BHK',
+        '3 BHK',
+        '4 BHK',
+        '5+ BHK',
+        'Not applicable',
+      ]),
+      num('area', 'Carpet area (sq ft)', 1),
+      field('floor', 'Floor', 'number', { required: false }),
+      choice('facing', 'Facing', ['East', 'West', 'North', 'South', 'Other']),
+      money('base_price', 'Base price'),
+      state('Available', 'On hold', 'Booked', 'Sold', 'Blocked'),
+      notes(),
+    ],
+    { uniqueTogether: [['project', 'name']] },
+  );
+  units.screen.visible = [
+    'name',
+    'project',
+    'kind',
+    'configuration',
+    'area',
+    'base_price',
+    'status',
+  ];
+  const brokers = model('brokers', 'Channel partners', [
+    text('name', 'Partner name'),
+    text('firm', 'Firm name', false),
+    field('phone', 'Phone', 'phone'),
+    field('email', 'Email', 'email', { required: false }),
+    text('rera_number', 'Agent RERA number', false),
+    num('commission_rate', 'Default commission %'),
+    choice('status', 'Status', ['Active', 'Inactive']),
+    notes(),
+  ]);
+  brokers.fields.find((f) => f.id === 'commission_rate')!.maximum = 100;
+  const leads = model('leads', 'Leads', [
+    text('name', 'Lead name'),
+    field('phone', 'Phone', 'phone'),
+    field('email', 'Email', 'email', { required: false }),
+    field('whatsapp_consent', 'WhatsApp consent', 'boolean', { required: false }),
+    choice('source', 'Source', [
+      'Website',
+      'Walk-in',
+      'Channel partner',
+      'Referral',
+      'Property portal',
+      'Social media',
+      'Other',
+    ]),
+    ref('broker', 'Channel partner', 'brokers', false),
+    ref('project', 'Interested project', 're_projects', false),
+    choice('configuration', 'Preferred configuration', [
+      '1 BHK',
+      '2 BHK',
+      '3 BHK',
+      '4 BHK',
+      '5+ BHK',
+      'Plot / commercial',
+      'Not decided',
+    ]),
+    field('budget', 'Budget', 'currency', { required: false, minimum: 0 }),
+    text('owner', 'Assigned to', false),
+    date('next_follow_up', 'Next follow-up', false),
+    text('lost_reason', 'Reason lost', false),
+    state('New', 'Contacted', 'Site visit', 'Negotiation', 'Won', 'Lost'),
+    notes(),
+  ]);
+  leads.fields.find((f) => f.id === 'broker')!.showWhen = {
+    field: 'source',
+    operator: 'eq',
+    value: 'Channel partner',
+  };
+  leads.fields.find((f) => f.id === 'lost_reason')!.showWhen = {
+    field: 'status',
+    operator: 'eq',
+    value: 'Lost',
+  };
+  leads.form = {
+    order: leads.fields.map((f) => f.id),
+    help: 'Record every enquiry once. Follow-ups and site visits are linked to the lead.',
+    related: [{ model: 'follow_ups', relation: 'lead', title: 'Follow-ups' }],
+  };
+  leads.screen.visible = [
+    'name',
+    'phone',
+    'source',
+    'project',
+    'budget',
+    'next_follow_up',
+    'status',
+  ];
+  const followUps = model('follow_ups', 'Follow-ups', [
+    ref('lead', 'Lead', 'leads'),
+    date('date', 'Follow-up date'),
+    choice('mode', 'Mode', ['Call', 'WhatsApp', 'Email', 'Meeting']),
+    field('outcome', 'Outcome', 'textarea'),
+    date('next_date', 'Next follow-up date', false),
+  ]);
+  followUps.rules = [
+    { ...dates('next_date', 'date'), message: 'The next follow-up must be on or after this one.' },
+  ];
+  const visits = model(
+    'site_visits',
+    'Site visits',
+    [
+      ref('lead', 'Lead', 'leads'),
+      ref('project', 'Project', 're_projects'),
+      ref('property', 'Unit shown', 'properties', false),
+      date('date', 'Visit date'),
+      text('host', 'Hosted by', false),
+      field('rating', 'Interest (1-5)', 'number', { required: false, minimum: 1, maximum: 5 }),
+      field('feedback', 'Feedback', 'textarea', { required: false }),
+      state('Scheduled', 'Completed', 'No-show', 'Cancelled'),
+    ],
+    locked('Completed', 'Cancelled'),
+  );
+  const bookings = model(
+    'bookings',
+    'Bookings',
+    [
+      code('Booking number'),
+      ref('lead', 'Customer (lead)', 'leads'),
+      ref('property', 'Unit', 'properties'),
+      date('date', 'Booking date'),
+      money('agreement_value', 'Agreement value', 0.01),
+      money('discount', 'Discount'),
+      calc('net_value', 'Net sale value', 'subtract', ['agreement_value', 'discount']),
+      sum('scheduled', 'Scheduled payments', 'payment_schedule', 'booking', 'amount'),
+      calc('unscheduled', 'Not yet scheduled', 'subtract', ['net_value', 'scheduled']),
+      sum('received', 'Received payments', 'booking_receipts', 'booking', 'amount', 'currency', {
+        field: 'status',
+        value: 'Posted',
+      }),
+      calc('balance', 'Outstanding balance', 'subtract', ['net_value', 'received']),
+      ref('broker', 'Channel partner', 'brokers', false),
+      num('brokerage_rate', 'Brokerage %'),
+      calc('brokerage', 'Brokerage amount', 'percentage', ['net_value', 'brokerage_rate']),
+      text('allocation', 'Unit allocation', false),
+      state('Draft', 'Confirmed', 'Registered', 'Cancelled'),
+      notes(),
+    ],
+    {
+      // Confirming sets allocation to Active and cancelling clears it, so a unit can hold only one
+      // active booking (empty keys are not compared).
+      uniqueTogether: [['property', 'allocation']],
+      rules: [
+        {
+          id: 'discount_limit',
+          left: 'discount',
+          operator: 'lte',
+          rightField: 'agreement_value',
+          message: 'Discount cannot exceed the agreement value.',
+        },
+      ],
+      ...locked('Confirmed', 'Registered', 'Cancelled'),
+    },
+  );
+  bookings.fields.find((f) => f.id === 'brokerage_rate')!.maximum = 100;
+  bookings.form = {
+    order: bookings.fields.map((f) => f.id),
+    help: 'Add the payment schedule until nothing is left unscheduled, then confirm the booking.',
+    related: [
+      { model: 'payment_schedule', relation: 'booking', title: 'Payment schedule' },
+      { model: 'booking_receipts', relation: 'booking', title: 'Receipts' },
+    ],
+  };
+  bookings.screen.visible = [
+    'name',
+    'lead',
+    'property',
+    'net_value',
+    'received',
+    'balance',
+    'status',
+  ];
+  bookings.fields.find((f) => f.id === 'allocation')!.showWhen = {
+    field: 'status',
+    operator: 'neq',
+    value: 'Draft',
+  };
+  const schedule = model(
+    'payment_schedule',
+    'Payment schedule',
+    [
+      ref('booking', 'Booking', 'bookings'),
+      text('milestone', 'Milestone'),
+      date('due', 'Due date'),
+      money('amount', 'Amount', 0.01),
+    ],
+    parentLock('booking', 'Confirmed', 'Registered', 'Cancelled'),
+  );
+  const receipts = model(
+    'booking_receipts',
+    'Receipts',
+    [
+      code('Receipt number'),
+      ref('booking', 'Booking', 'bookings'),
+      date('date', 'Receipt date'),
+      money('amount', 'Amount', 0.01),
+      choice('mode', 'Mode', ['Bank transfer', 'Cheque', 'UPI', 'Cash', 'Other']),
+      text('reference', 'Bank / cheque reference', false),
+      state('Draft', 'Posted', 'Voided'),
+    ],
+    { ...locked('Posted', 'Voided'), ...parentLock('booking', 'Draft', 'Cancelled') },
+  );
+  const inventory = [projects, units],
+    pipeline = [leads, followUps],
+    sales = [bookings, schedule, receipts];
+  const bookingFlow = flow(bookings, 'sales_manager', [
+    [
+      'confirm',
+      'Confirm booking',
+      'Draft',
+      'Confirmed',
+      { field: 'unscheduled', operator: 'eq', value: '0' },
+    ],
+    ['register', 'Mark registered', 'Confirmed', 'Registered'],
+    [
+      'cancel',
+      'Cancel booking',
+      'Confirmed',
+      'Cancelled',
+      { field: 'received', operator: 'eq', value: '0' },
+    ],
+    ['discard', 'Discard draft', 'Draft', 'Cancelled'],
+  ]);
+  bookingFlow.transitions[0].action = { field: 'allocation', value: 'Active' };
+  bookingFlow.transitions[2].action = { field: 'allocation', value: '' };
+  return {
+    id: 'real_estate',
+    name: 'Real Estate CRM',
+    description:
+      'Projects and unit inventory, channel partners, leads and follow-ups, site visits, bookings, payment schedules and receipts.',
+    limits:
+      'Sales CRM, not an accounting or registration system. The sales team updates unit status; booking rules prevent a second active booking on a unit. Receipts record money handled elsewhere. Refunds, GST and stamp-duty calculation, home loans and agreement documents are not included.',
+    modules: [
+      mod(
+        'inventory',
+        'Projects & inventory',
+        'Projects, units, configurations, pricing and availability.',
+        [],
+        inventory,
+        [
+          flow(projects, 'sales_manager', [
+            ['launch', 'Launch project', 'Planned', 'Launched'],
+            ['complete', 'Mark completed', 'Launched', 'Completed'],
+          ]),
+          flow(units, 'sales_manager', [
+            ['hold', 'Put on hold', 'Available', 'On hold'],
+            ['release', 'Release hold', 'On hold', 'Available'],
+            ['book', 'Mark booked', 'On hold', 'Booked'],
+            ['book_direct', 'Mark booked', 'Available', 'Booked'],
+            ['unbook', 'Return to available', 'Booked', 'Available'],
+            ['sell', 'Mark sold', 'Booked', 'Sold'],
+            ['block', 'Block unit', 'Available', 'Blocked'],
+            ['unblock', 'Unblock unit', 'Blocked', 'Available'],
+          ]),
+        ],
+        { sales_manager: ids(inventory), sales_executive: ids(inventory) },
+      ),
+      mod(
+        'partners',
+        'Channel partners',
+        'Brokers and agencies with their default commission.',
+        [],
+        [brokers],
+        [],
+        { sales_manager: ['brokers'], sales_executive: ['brokers'] },
+      ),
+      mod(
+        'leads',
+        'Leads & follow-ups',
+        'Enquiries, sources, assignments and follow-up history.',
+        ['inventory', 'partners'],
+        pipeline,
+        [
+          flow(leads, 'sales_executive', [
+            ['contact', 'Mark contacted', 'New', 'Contacted'],
+            ['visit', 'Site visit planned', 'Contacted', 'Site visit'],
+            ['negotiate', 'Start negotiation', 'Site visit', 'Negotiation'],
+            ['win', 'Mark won', 'Negotiation', 'Won'],
+            ['lose_contacted', 'Mark lost', 'Contacted', 'Lost'],
+            ['lose_visit', 'Mark lost', 'Site visit', 'Lost'],
+            ['lose_negotiation', 'Mark lost', 'Negotiation', 'Lost'],
+            ['reopen', 'Reopen lead', 'Lost', 'Contacted'],
+          ]),
+        ],
+        { sales_manager: ids(pipeline), sales_executive: ids(pipeline) },
+      ),
+      mod(
+        'visits',
+        'Site visits',
+        'Scheduled visits, units shown, attendance and feedback.',
+        ['leads'],
+        [visits],
+        [
+          flow(visits, 'sales_executive', [
+            ['complete', 'Mark completed', 'Scheduled', 'Completed'],
+            ['no_show', 'Mark no-show', 'Scheduled', 'No-show'],
+            ['cancel', 'Cancel visit', 'Scheduled', 'Cancelled'],
+            ['reschedule', 'Reschedule', 'No-show', 'Scheduled'],
+          ]),
+        ],
+        { sales_manager: ['site_visits'], sales_executive: ['site_visits'] },
+      ),
+      mod(
+        'bookings',
+        'Bookings & payments',
+        'Bookings, discounts, brokerage, payment schedules and posted receipts.',
+        ['leads'],
+        sales,
+        [
+          bookingFlow,
+
+          flow(receipts, 'accounts', [
+            ['post', 'Post receipt', 'Draft', 'Posted'],
+            ['void', 'Void receipt', 'Posted', 'Voided'],
+          ]),
+        ],
+        { sales_manager: ['bookings', 'payment_schedule'], accounts: ids(sales) },
+      ),
+    ],
+  };
+}
+
+const packs = [hrms(), erp(), srm(), realEstate()];
 export function packCatalog() {
   return packs.map((p) => ({
     id: p.id,
@@ -1240,6 +1588,7 @@ export function businessPack(
         if (f.relation) f.relation = prefix(f.relation);
         if (f.rollup) f.rollup.model = prefix(f.rollup.model);
       }
+      for (const related of m.form?.related ?? []) related.model = prefix(related.model);
     }
     for (const w of workflows) {
       w.id = prefix(w.id);
