@@ -60,12 +60,12 @@ export class Auth {
       ? 'forma_studio_session'
       : 'forma_app_' + hash(store.apps()[0]?.id || 'client').slice(0, 16);
     store.addControlSchema(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL, studio_admin INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1);
-      CREATE TABLE IF NOT EXISTS memberships (app TEXT NOT NULL REFERENCES apps(id), user TEXT NOT NULL REFERENCES users(id), role TEXT NOT NULL, PRIMARY KEY(app,user));
+      CREATE TABLE IF NOT EXISTS memberships (app TEXT NOT NULL REFERENCES ${store.registryTable}(id), user TEXT NOT NULL REFERENCES users(id), role TEXT NOT NULL, PRIMARY KEY(app,user));
       CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), csrf TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS login_attempts (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, reset INTEGER NOT NULL);`);
   }
   setupRequired() {
-    return Number(this.store.db.prepare('SELECT COUNT(*) AS n FROM users').get()!.n) === 0;
+    return Number(this.store.control().prepare('SELECT COUNT(*) AS n FROM users').get()!.n) === 0;
   }
   async createUser(data: any, admin = false) {
     assert(
@@ -81,12 +81,13 @@ export class Auth {
     const password = await passwordHash(data.password),
       email = data.email.trim().toLowerCase();
     assert(
-      !this.store.db.prepare('SELECT 1 FROM users WHERE email = ?').get(email),
+      !this.store.control().prepare('SELECT 1 FROM users WHERE email = ?').get(email),
       'A user with that email already exists.',
       409,
     );
     const id = randomUUID();
-    this.store.db
+    this.store
+      .control()
       .prepare('INSERT INTO users VALUES (?,?,?,?,?,1)')
       .run(id, data.name.trim(), email, password, Number(admin));
     return id;
@@ -98,11 +99,12 @@ export class Auth {
       'Unknown role.',
     );
     assert(
-      this.store.db.prepare('SELECT 1 FROM users WHERE id=? AND enabled=1').get(user),
+      this.store.control().prepare('SELECT 1 FROM users WHERE id=? AND enabled=1').get(user),
       'User not found.',
       404,
     );
-    this.store.db
+    this.store
+      .control()
       .prepare(
         'INSERT INTO memberships VALUES (?,?,?) ON CONFLICT(app,user) DO UPDATE SET role=excluded.role',
       )
@@ -117,14 +119,16 @@ export class Auth {
       ?.slice(prefix.length);
     if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
     const digest = hash(token),
-      row = this.store.db
+      row = this.store
+        .control()
         .prepare(
           'SELECT u.*,s.csrf,s.hash FROM sessions s JOIN users u ON u.id=s.user WHERE s.hash=? AND s.expires>? AND u.enabled=1',
         )
         .get(digest, Date.now());
     if (!row) return null;
     const memberships = Object.fromEntries(
-      this.store.db
+      this.store
+        .control()
         .prepare('SELECT app,role FROM memberships WHERE user=?')
         .all(row.id)
         .map((m) => [m.app, m.role]),
@@ -181,8 +185,9 @@ export class Auth {
     const token = randomBytes(32).toString('hex'),
       csrf = randomBytes(32).toString('hex'),
       expires = Date.now() + 12 * 60 * 60 * 1000;
-    this.store.db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());
-    this.store.db
+    this.store.control().prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());
+    this.store
+      .control()
       .prepare('INSERT INTO sessions VALUES (?,?,?,?)')
       .run(hash(token), user, csrf, expires);
     res.setHeader(
@@ -217,7 +222,8 @@ export class Auth {
       this.store.transaction(() => {
         assert(this.setupRequired(), 'Initial setup is already complete.', 409);
         id = randomUUID();
-        this.store.db
+        this.store
+          .control()
           .prepare('INSERT INTO users VALUES (?,?,?,?,?,1)')
           .run(
             id,
@@ -242,32 +248,37 @@ export class Auth {
           (req.socket.remoteAddress || 'local') + '|' + data.email.trim().toLowerCase(),
         ),
         now = Date.now();
-      this.store.db.prepare('DELETE FROM login_attempts WHERE reset<?').run(now);
-      const count = this.store.db.prepare('SELECT * FROM login_attempts WHERE key=?').get(key);
+      this.store.control().prepare('DELETE FROM login_attempts WHERE reset<?').run(now);
+      const count = this.store
+        .control()
+        .prepare('SELECT * FROM login_attempts WHERE key=?')
+        .get(key);
       assert(
         !count || Number(count.attempts) < 8,
         'Too many attempts. Try again in 15 minutes.',
         429,
       );
-      this.store.db
+      this.store
+        .control()
         .prepare(
           'INSERT INTO login_attempts VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET attempts=attempts+1',
         )
         .run(key, now + 900000);
-      const user = this.store.db
+      const user = this.store
+        .control()
         .prepare('SELECT * FROM users WHERE email=?')
         .get(data.email.trim().toLowerCase());
       const fallback = 'scrypt$32768$8$3$00000000000000000000000000000000$' + '00'.repeat(64);
       const valid = await verifyPassword(data.password, (user?.password as string) || fallback);
       assert(user && user.enabled && valid, 'Email or password is incorrect.', 401);
-      this.store.db.prepare('DELETE FROM login_attempts WHERE key=?').run(key);
+      this.store.control().prepare('DELETE FROM login_attempts WHERE key=?').run(key);
       this.startSession(user.id as string, res);
       json(res, { ok: true });
       return true;
     }
     const identity = this.require(req);
     if (path === '/api/auth/logout') {
-      this.store.db.prepare('DELETE FROM sessions WHERE hash=?').run(identity.session);
+      this.store.control().prepare('DELETE FROM sessions WHERE hash=?').run(identity.session);
       res.setHeader(
         'Set-Cookie',
         `${this.cookieName}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`,
@@ -277,7 +288,10 @@ export class Auth {
     }
     if (path === '/api/auth/password') {
       const data = await body(req),
-        user = this.store.db.prepare('SELECT password FROM users WHERE id=?').get(identity.id)!;
+        user = this.store
+          .control()
+          .prepare('SELECT password FROM users WHERE id=?')
+          .get(identity.id)!;
       assert(
         await verifyPassword(data.current, user.password as string),
         'Current password is incorrect.',
@@ -285,8 +299,11 @@ export class Auth {
       );
       const password = await passwordHash(data.password);
       this.store.transaction(() => {
-        this.store.db.prepare('UPDATE users SET password=? WHERE id=?').run(password, identity.id);
-        this.store.db.prepare('DELETE FROM sessions WHERE user=?').run(identity.id);
+        this.store
+          .control()
+          .prepare('UPDATE users SET password=? WHERE id=?')
+          .run(password, identity.id);
+        this.store.control().prepare('DELETE FROM sessions WHERE user=?').run(identity.id);
       });
       res.setHeader(
         'Set-Cookie',
@@ -298,7 +315,8 @@ export class Auth {
     assert(false, 'Endpoint not found.', 404);
   }
   members(app: string) {
-    return this.store.db
+    return this.store
+      .control()
       .prepare(
         'SELECT u.id,u.name,u.email,u.enabled,m.role FROM users u JOIN memberships m ON m.user=u.id WHERE m.app=? ORDER BY u.name',
       )

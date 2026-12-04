@@ -16,7 +16,7 @@ await mkdir(new URL('./data/', import.meta.url), { recursive: true });
 const releaseLock = await acquireRuntimeLock(
   fileURLToPath(new URL('./data/runtime.lock', import.meta.url)),
 );
-const store = new Store(fileURLToPath(new URL('./data/app.sqlite', import.meta.url))),
+const store = new Store(fileURLToPath(new URL('./data/app.sqlite', import.meta.url)), 'shared'),
   existing = store.apps()[0];
 if (!existing) store.addApp(definition);
 else

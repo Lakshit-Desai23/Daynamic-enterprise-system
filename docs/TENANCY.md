@@ -45,12 +45,27 @@ registry row pointing at missing data. Operations that span tenants are not supp
 1. `DatabaseRouter` with tests: isolation, multi-database commit/rollback, nesting, reopen. **Done.**
 2. `Store` uses the router internally with every tenant in one file (no behaviour change). **Done:**
    modules register their tables with `addControlSchema` / `addTenantSchema`.
-3. Move call sites from `store.db` to `store.tenant(app)` / `store.control`, one module at a time:
-   store, workflow, rollups, experience, automation, connectors, lifecycle, auth, packs, reset.
-4. Switch the studio to separate files; the automation worker iterates registered tenants.
+3. Move call sites from `store.db` to `store.tenant(app)` / `store.control()`. **Done** for store,
+   rollups, workflow, data tools, lifecycle, connectors, experience, automation, auth, members, pack
+   library and server. Studio-level audit events (`app = 'system'`) go to the control database.
+   Control rows reference the `tenants` registry in separate mode.
+4. Switch the studio to separate files. **Next.** Status: with `FORMA_TENANCY=separate` the suite
+   passes 80/83; the three failures are the offline reset and restore commands, which still assume
+   one file (steps 5 and 6).
 5. Offline migration command: back up `studio.sqlite`, split it into control + tenant files, verify
-   row counts per table and application, keep the original untouched.
-6. Per-tenant backup (`VACUUM INTO`), restore and deletion; exported apps keep one `app.sqlite`.
+   row counts per table and application, keep the original untouched. Reset aware of tenant files.
+6. Per-tenant backup (`VACUUM INTO`), restore and deletion; exported apps keep one `app.sqlite`
+   (they always run in shared mode).
+
+Run the suite in separate mode:
+
+```sh
+FORMA_TENANCY=separate node --test tests/*.test.ts       # bash
+$env:FORMA_TENANCY='separate'; node --test tests/*.test.ts  # PowerShell
+```
+
+Known follow-ups: the automation worker scans every registered tenant on each claim; a control-plane
+"next due" index will avoid opening idle tenants once there are many.
 
 ## Not in scope yet
 

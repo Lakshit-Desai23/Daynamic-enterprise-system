@@ -229,7 +229,7 @@ test('a failed button step rolls back earlier updates, child inserts, audit even
   assert.equal(s.get(d.id, 'projects', row.id).revision, 1);
   assert.equal(s.rawList(d.id, 'tasks').length, 0);
   assert.equal(s.activity(d.id).length, before);
-  assert.equal(s.db.prepare('SELECT COUNT(*) AS n FROM local_action_runs').get()!.n, 0);
+  assert.equal(s.tenant(d.id).prepare('SELECT COUNT(*) AS n FROM local_action_runs').get()!.n, 0);
 });
 test('page/action/form schema validation rejects unknown models, unsafe mappings and mismatched relationships', () => {
   const { s, d } = fixture();

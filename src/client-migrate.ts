@@ -11,7 +11,7 @@ await mkdir(data, { recursive: true });
 const unlock = await acquireRuntimeLock(fileURLToPath(new URL('runtime.lock', data)));
 let store: Store | undefined;
 try {
-  store = new Store(fileURLToPath(new URL('app.sqlite', data)));
+  store = new Store(fileURLToPath(new URL('app.sqlite', data)), 'shared');
   const target = JSON.parse(await readFile(new URL('app.json', root), 'utf8')),
     current = store.apps()[0];
   assert(

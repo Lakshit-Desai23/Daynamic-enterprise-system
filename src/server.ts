@@ -144,7 +144,7 @@ const server = createServer(async (req, res) => {
       return json(res, {
         ok: true,
         version: '0.6.0',
-        database: store.db.prepare('PRAGMA quick_check').get(),
+        database: store.control().prepare('PRAGMA quick_check').get(),
       });
     }
     if (path === '/api/backup') {
@@ -166,7 +166,7 @@ const server = createServer(async (req, res) => {
       assert(req.method === 'GET', 'Method not allowed.', 405);
       return json(
         res,
-        store.db.prepare('SELECT id,name,email,enabled FROM users ORDER BY name').all(),
+        store.control().prepare('SELECT id,name,email,enabled FROM users ORDER BY name').all(),
       );
     }
     if (path === '/api/apps') {
@@ -338,7 +338,8 @@ const server = createServer(async (req, res) => {
       );
     if (resource === 'releases' && req.method === 'GET') {
       if (!model) return json(res, releases(store, app));
-      const release = store.db
+      const release = store
+        .tenant(app)
         .prepare('SELECT archive FROM releases WHERE app=? AND id=?')
         .get(app, model);
       assert(release, 'Release not found.', 404);

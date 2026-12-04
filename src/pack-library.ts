@@ -24,13 +24,15 @@ export class PackLibrary {
         requires: m.requires,
         models: m.models.map((m) => m.id),
       }));
-      store.db
+      store
+        .control()
         .prepare('INSERT OR IGNORE INTO business_pack_library VALUES (?,?,?,?,0)')
         .run(p.id, JSON.stringify(validateDefinition(d)), p.limits, 1);
     }
   }
   get(id: string) {
-    const row = this.store.db
+    const row = this.store
+      .control()
       .prepare('SELECT * FROM business_pack_library WHERE id=? AND deleted=0')
       .get(id);
     assert(row, 'Business pack not found.', 404);
@@ -42,7 +44,8 @@ export class PackLibrary {
     };
   }
   list() {
-    return this.store.db
+    return this.store
+      .control()
       .prepare('SELECT id FROM business_pack_library WHERE deleted=0 ORDER BY rowid')
       .all()
       .map((row) => {
@@ -107,12 +110,14 @@ export class PackLibrary {
         );
         revision = old.revision + 1;
         limits = old.limits;
-        this.store.db
+        this.store
+          .control()
           .prepare('UPDATE business_pack_library SET definition=?,revision=? WHERE id=?')
           .run(JSON.stringify(d), revision, id);
       } else {
         id = 'custom_' + randomUUID().replaceAll('-', '').slice(0, 16);
-        this.store.db
+        this.store
+          .control()
           .prepare('INSERT INTO business_pack_library VALUES (?,?,?,?,0)')
           .run(id, JSON.stringify(d), limits, revision);
       }
@@ -128,7 +133,8 @@ export class PackLibrary {
   delete(id: string, revision: number, actor: string) {
     this.store.transaction(() => {
       assert(this.get(id).revision === revision, 'Pack changed. Refresh before deleting.', 409);
-      this.store.db
+      this.store
+        .control()
         .prepare('UPDATE business_pack_library SET deleted=1,revision=revision+1 WHERE id=?')
         .run(id);
       this.store.audit('system', actor, 'pack.deleted', null, id, { revision });
@@ -138,17 +144,21 @@ export class PackLibrary {
     const p = this.get(id),
       drafts = this.store.apps().filter((d) => isPackEditor(d) && d.packSource?.id === id),
       recent = new Map(
+        // Timestamps compare across databases; audit row IDs only count within one database.
         drafts.map((d) => [
           d.id,
-          Number(
-            this.store.db
-              .prepare('SELECT COALESCE(MAX(id),0) AS recent FROM audit WHERE app=?')
+          String(
+            this.store
+              .tenant(d.id)
+              .prepare("SELECT COALESCE(MAX(at),'') AS recent FROM audit WHERE app=?")
               .get(d.id)!.recent,
           ),
         ]),
       ),
       existing = drafts.toSorted(
-        (a, b) => recent.get(b.id)! - recent.get(a.id)! || drafts.indexOf(b) - drafts.indexOf(a),
+        (a, b) =>
+          recent.get(b.id)!.localeCompare(recent.get(a.id)!) ||
+          drafts.indexOf(b) - drafts.indexOf(a),
       )[0];
     if (existing && !fresh) return existing;
     const d = structuredClone(p.definition);

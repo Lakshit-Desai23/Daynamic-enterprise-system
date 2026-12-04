@@ -25,7 +25,8 @@ export async function membersApi(
     let id: string;
     if (data.existing === true) {
       assert(typeof data.email === 'string', 'Enter the existing account email.');
-      const user = auth.store.db
+      const user = auth.store
+        .control()
         .prepare('SELECT id FROM users WHERE email=? AND enabled=1')
         .get(data.email.trim().toLowerCase());
       assert(user, 'Existing account not found.', 404);
@@ -49,13 +50,19 @@ export async function membersApi(
     'Member not found.',
     404,
   );
-  const user = auth.store.db.prepare('SELECT studio_admin FROM users WHERE id=?').get(data.user);
+  const user = auth.store
+    .control()
+    .prepare('SELECT studio_admin FROM users WHERE id=?')
+    .get(data.user);
   assert(!user?.studio_admin, 'Studio owner access cannot be changed through client membership.');
   auth.store.transaction(() => {
     if (data.remove === true) {
-      auth.store.db.prepare('DELETE FROM memberships WHERE app=? AND user=?').run(app, data.user);
+      auth.store
+        .control()
+        .prepare('DELETE FROM memberships WHERE app=? AND user=?')
+        .run(app, data.user);
     } else auth.assign(app, data.user, data.role);
-    auth.store.db.prepare('DELETE FROM sessions WHERE user=?').run(data.user);
+    auth.store.control().prepare('DELETE FROM sessions WHERE user=?').run(data.user);
     auth.store.audit(
       app,
       identity.id,

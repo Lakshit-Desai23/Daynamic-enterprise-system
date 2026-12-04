@@ -203,7 +203,8 @@ test('offline restore keeps a safety copy, restores data, revokes sessions and r
       true,
     );
   auth.assign(d.id, user, 'admin');
-  store.db
+  store
+    .control()
     .prepare('INSERT INTO sessions VALUES (?,?,?,?)')
     .run('saved-session', user, 'csrf', Date.now() + 100000);
   const row = store.create(d.id, 'leads', { name: 'Before backup' }, 'admin'),

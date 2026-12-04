@@ -35,10 +35,11 @@ function fixture(a?: Automation) {
   return { store, d };
 }
 function user(store: Store, app: string, id: string, role = 'viewer') {
-  store.db
+  store
+    .control()
     .prepare('INSERT INTO users VALUES (?,?,?,?,0,1)')
     .run(id, id, id + '@example.test', 'not-a-login-hash');
-  store.db.prepare('INSERT INTO memberships VALUES (?,?,?)').run(app, id, role);
+  store.control().prepare('INSERT INTO memberships VALUES (?,?,?)').run(app, id, role);
 }
 test('computed fields are immutable, chained and recomputed on every record write', (t) => {
   const store = new Store(),
@@ -280,7 +281,7 @@ test('worker recovery marks interrupted sends uncertain and requeues local work'
   store.create(d.id, 'leads', { name: 'Sending' }, 'admin');
   const one = engine.claim(),
     two = engine.claim();
-  store.db.prepare('UPDATE jobs SET sending=1 WHERE id=?').run(two.id);
+  store.tenant(d.id).prepare('UPDATE jobs SET sending=1 WHERE id=?').run(two.id);
   now += 60001;
   engine.recover();
   assert.equal(engine.jobs(d.id).find((j) => j.id === one.id)!.status, 'queued');
@@ -342,7 +343,8 @@ test('WhatsApp tokens are encrypted, masked and excluded from test-mode network 
   );
   assert.equal(config.tokenConfigured, true);
   assert(!JSON.stringify(config).includes('private-token-value'));
-  const encrypted = store.db.prepare('SELECT secret FROM connectors').get()!.secret as string;
+  const encrypted = store.tenant(d.id).prepare('SELECT secret FROM connectors').get()!
+    .secret as string;
   assert(!encrypted.includes('private-token-value'));
   assert.equal(vault.decrypt(encrypted), 'private-token-value');
   let calls = 0;

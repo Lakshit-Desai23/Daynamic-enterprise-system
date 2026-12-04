@@ -12,6 +12,12 @@ import { calculateRecord, refreshRollups, rollupOrder } from './rollups.ts';
 import { checkRecordRules, checkRecordLock, checkReferenceLocks } from './record-policies.ts';
 import type { Definition, Model, RecordRow } from './types.ts';
 
+/** Audit scope for studio-level events (packs, backups); stored in the control database. */
+export const studioScope = 'system';
+
+const auditTable =
+  'CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, app TEXT NOT NULL, actor TEXT NOT NULL, event TEXT NOT NULL, model TEXT, record TEXT, detail TEXT NOT NULL, at TEXT NOT NULL);';
+
 export class Store {
   readonly router: DatabaseRouter;
   onEvent?: (
@@ -42,9 +48,10 @@ export class Store {
       CREATE INDEX IF NOT EXISTS records_scope ON records(app, model);
       CREATE TABLE IF NOT EXISTS record_origins (app TEXT NOT NULL,model TEXT NOT NULL,record TEXT NOT NULL,origin TEXT NOT NULL,revision INTEGER NOT NULL,PRIMARY KEY(app,model,record),FOREIGN KEY(app,model,record) REFERENCES records(app,model,id) ON DELETE CASCADE);
       CREATE TABLE IF NOT EXISTS workflow_votes (app TEXT NOT NULL,model TEXT NOT NULL,record TEXT NOT NULL,workflow TEXT NOT NULL,transition TEXT NOT NULL,schema INTEGER NOT NULL,revision INTEGER NOT NULL,user TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(app,record,workflow,transition,schema,revision,user),FOREIGN KEY(app,model,record) REFERENCES records(app,model,id) ON DELETE CASCADE);
-      CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, app TEXT NOT NULL, actor TEXT NOT NULL, event TEXT NOT NULL, model TEXT, record TEXT, detail TEXT NOT NULL, at TEXT NOT NULL);
+      ${auditTable}
       CREATE TABLE IF NOT EXISTS definition_versions (app TEXT NOT NULL, revision INTEGER NOT NULL, definition TEXT NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(app,revision));
       CREATE TABLE IF NOT EXISTS releases (id TEXT PRIMARY KEY, app TEXT NOT NULL, revision INTEGER NOT NULL, models TEXT NOT NULL, hash TEXT NOT NULL, archive BLOB NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL);`);
+    if (!this.router.shared) this.addControlSchema(auditTable);
     if (this.router.shared)
       this.db.exec(
         `INSERT OR IGNORE INTO definition_versions SELECT id,json_extract(definition,'$.revision'),definition,'legacy',strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM apps;
@@ -65,6 +72,13 @@ export class Store {
   /** Control-plane database (accounts, memberships, registry), joined to the current transaction. */
   control(): DatabaseSync {
     return this.router.controlDb();
+  }
+  /**
+   * Table that control-plane rows reference for an application: the shared `apps` table, or the
+   * `tenants` registry when each application has its own database.
+   */
+  get registryTable() {
+    return this.router.shared ? 'apps' : 'tenants';
   }
   addTenantSchema(sql: string) {
     this.router.addTenantSchema(sql);
@@ -90,6 +104,7 @@ export class Store {
     return JSON.parse(row.definition as string);
   }
   addApp(d: Definition) {
+    assert(d.id !== studioScope, 'This application ID is reserved.');
     this.transaction(() => {
       this.router
         .tenant(d.id, true)
@@ -129,7 +144,7 @@ export class Store {
     record: string | null,
     detail: unknown,
   ) {
-    this.tenant(app)
+    (app === studioScope ? this.control() : this.tenant(app))
       .prepare(
         'INSERT INTO audit (app, actor, event, model, record, detail, at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       )
@@ -144,7 +159,7 @@ export class Store {
       );
   }
   activity(app: string) {
-    return this.tenant(app)
+    return (app === studioScope ? this.control() : this.tenant(app))
       .prepare('SELECT * FROM audit WHERE app = ? ORDER BY id DESC LIMIT 100')
       .all(app)
       .map((r) => ({ ...(r as AuditRow), detail: JSON.parse(r.detail as string) as unknown }));

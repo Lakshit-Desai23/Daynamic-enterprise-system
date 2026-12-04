@@ -199,7 +199,7 @@ test('saved release archives remain immutable when the definition changes', (t) 
   assert.equal(list[0].hash, first.hash);
   assert.equal(
     Buffer.from(
-      store.db.prepare('SELECT archive FROM releases WHERE id=?').get(first.id)!
+      store.tenant(d.id).prepare('SELECT archive FROM releases WHERE id=?').get(first.id)!
         .archive as Uint8Array,
     ).toString(),
     'original source',
