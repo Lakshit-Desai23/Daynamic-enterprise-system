@@ -12,6 +12,8 @@ export type FieldType =
   | 'datetime'
   | 'time'
   | 'url'
+  | 'file'
+  | 'image'
   | 'relation';
 export type Operand = { field: string } | { value: string | number | boolean | null };
 export type Formula = {

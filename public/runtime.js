@@ -78,9 +78,14 @@ export function mountRuntime(root, definition, base) {
     n.className = `rt-notice ${error ? 'error' : 'success'}`;
     n.hidden = false;
   }
-  function format(f, value) {
+  const fileUrl = (row, value, inline) =>
+    `${base}/files/${row.model}/${row.id}?download=${encodeURIComponent(value)}${inline ? '&inline=1' : ''}`;
+  function format(f, value, row) {
     if (value === null || value === undefined || value === '')
       return '<span class="rt-muted">—</span>';
+    if (f.type === 'image' && row)
+      return `<a href="${fileUrl(row, value)}"><img class="rt-thumb" alt="${esc(f.name)}" src="${fileUrl(row, value, true)}" loading="lazy"></a>`;
+    if (f.type === 'file' && row) return `<a href="${fileUrl(row, value)}">Download</a>`;
     if (f.type === 'boolean')
       return `<span class="rt-badge ${value ? 'positive' : ''}">${value ? 'Yes' : 'No'}</span>`;
     if (f.type === 'currency')
@@ -248,13 +253,13 @@ export function mountRuntime(root, definition, base) {
     const filtered = rows,
       can = permission(modelId);
     const actions = (row) => `<button class="rt-link" data-open="${row.id}">Open →</button>`;
-    const table = `<div class="rt-table-wrap"><table><thead><tr>${fields.map((f) => `<th>${esc(f.name)}</th>`).join('')}<th><span class="rt-sr">Actions</span></th></tr></thead><tbody>${filtered.map((row) => `<tr>${fields.map((f) => `<td>${format(f, row.values[f.id])}</td>`).join('')}<td>${actions(row)}</td></tr>`).join('')}</tbody></table></div>`;
+    const table = `<div class="rt-table-wrap"><table><thead><tr>${fields.map((f) => `<th>${esc(f.name)}</th>`).join('')}<th><span class="rt-sr">Actions</span></th></tr></thead><tbody>${filtered.map((row) => `<tr>${fields.map((f) => `<td>${format(f, row.values[f.id], row)}</td>`).join('')}<td>${actions(row)}</td></tr>`).join('')}</tbody></table></div>`;
     const cards = `<div class="rt-cards">${filtered
       .map(
         (row) =>
-          `<article class="rt-card"><h3>${format(fields[0], row.values[fields[0].id])}</h3>${fields
+          `<article class="rt-card"><h3>${format(fields[0], row.values[fields[0].id], row)}</h3>${fields
             .slice(1)
-            .map((f) => `<p><span>${esc(f.name)}</span>${format(f, row.values[f.id])}</p>`)
+            .map((f) => `<p><span>${esc(f.name)}</span>${format(f, row.values[f.id], row)}</p>`)
             .join('')}${actions(row)}</article>`,
       )
       .join('')}</div>`;
@@ -381,6 +386,20 @@ export function mountRuntime(root, definition, base) {
           )
           .join('')}</div>`;
       }
+      if (f.type === 'file' || f.type === 'image') {
+        // The hidden input keeps the current file; a new choice uploads after the record is saved.
+        const current =
+          value && row
+            ? f.type === 'image'
+              ? `<img class="rt-thumb large" alt="${esc(f.name)}" src="${fileUrl({ model: m.id, id: row.id }, value, true)}">`
+              : `<a href="${fileUrl({ model: m.id, id: row.id }, value)}">Download current file</a>`
+            : '';
+        return `<div class="rt-file-field"><input type="hidden" name="${f.id}" value="${esc(value || '')}" data-base-disabled="${disabled}" data-base-required="false" ${disabled ? 'disabled' : ''}><span data-file-current="${f.id}">${current}</span>${
+          disabled
+            ? ''
+            : `<input type="file" data-upload="${f.id}" data-base-disabled="false" data-base-required="false" ${f.type === 'image' ? 'accept="image/png,image/jpeg,image/gif,image/webp"' : ''}>${value ? `<button type="button" class="rt-link" data-clear-file="${f.id}">Remove file</button>` : ''}`
+        }<small>Up to 500 KB${f.type === 'image' ? ' · PNG, JPEG, GIF or WebP' : ''}</small></div>`;
+      }
       if (f.type === 'textarea') return `<textarea ${attrs} rows="3">${esc(value)}</textarea>`;
       return `<input ${attrs} type="${['number', 'currency'].includes(f.type) ? 'number' : f.type === 'date' ? 'date' : f.type === 'datetime' ? 'datetime-local' : f.type === 'time' ? 'time' : f.type === 'url' ? 'url' : f.type === 'email' ? 'email' : 'text'}" ${f.type === 'currency' ? 'step="0.01"' : f.type === 'number' ? 'step="any"' : ''} value="${esc(value)}">`;
     };
@@ -485,17 +504,58 @@ export function mountRuntime(root, definition, base) {
                 ? value === 'true'
                 : value;
       }
-      run(() =>
-        request(
+      const uploads = [...dialog.querySelectorAll('[data-upload]')].filter(
+        (input) =>
+          input.files[0] &&
+          !dialog.querySelector(`[data-field-wrapper="${input.dataset.upload}"]`).hidden,
+      );
+      run(async () => {
+        for (const input of uploads)
+          if (input.files[0].size > 500000)
+            throw new Error(`${input.files[0].name}: the maximum file size is 500 KB.`);
+        let saved = await request(
           endpoint(m.id) + (row ? '/' + row.id : ''),
           {
             method: row ? 'PATCH' : 'POST',
             body: JSON.stringify({ values, revision: row?.revision }),
           },
           role,
-        ),
-      );
+        );
+        if (!uploads.length) return saved;
+        // Files attach to the saved record, then the fields point at them in one more update.
+        const changes = {};
+        for (const input of uploads) {
+          const file = input.files[0],
+            content = await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result).split(',')[1]);
+              reader.onerror = () => reject(new Error(`${file.name} could not be read.`));
+              reader.readAsDataURL(file);
+            });
+          const uploaded = await request(
+            `${base}/files/${m.id}/${saved.id}`,
+            { method: 'POST', body: JSON.stringify({ name: file.name, content }) },
+            role,
+          );
+          changes[input.dataset.upload] = uploaded.id;
+        }
+        saved = await request(
+          `${endpoint(m.id)}/${saved.id}`,
+          { method: 'PATCH', body: JSON.stringify({ values: changes, revision: saved.revision }) },
+          role,
+        );
+        return saved;
+      });
     };
+    dialog.querySelectorAll('[data-clear-file]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          dialog.querySelector(`input[name="${b.dataset.clearFile}"]`).value = '';
+          dialog.querySelector(`[data-file-current="${b.dataset.clearFile}"]`).textContent =
+            'The file will be removed from this field when you save.';
+          b.remove();
+        }),
+    );
     dialog.querySelector('[data-delete]')?.addEventListener('click', (e) => {
       const button = e.currentTarget;
       if (button.dataset.confirm !== 'yes') {

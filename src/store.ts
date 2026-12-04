@@ -319,6 +319,21 @@ export class Store {
       );
       if (empty) continue;
       assert(validators[f.type](v, f), `${f.name} must be a valid ${f.type}.`);
+      if (f.type === 'file' || f.type === 'image') {
+        let file: Record<string, unknown> | undefined;
+        try {
+          file = this.tenant(d.id)
+            .prepare('SELECT mime FROM attachments WHERE app=? AND model=? AND record=? AND id=?')
+            .get(d.id, m.id, id ?? '', v as string);
+        } catch {
+          file = undefined;
+        }
+        assert(file, `${f.name}: attach the file to this saved record first.`);
+        assert(
+          f.type === 'file' || String(file.mime).startsWith('image/'),
+          `${f.name} must be a PNG, JPEG, GIF or WebP image.`,
+        );
+      }
       if (typeof v === 'number') {
         assert(
           f.minimum === undefined || v >= f.minimum,

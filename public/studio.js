@@ -641,6 +641,8 @@ function fieldDialog(id) {
     'url',
     'select',
     'multiselect',
+    'file',
+    'image',
     'relation',
   ];
   const typeLabels = {
@@ -649,6 +651,8 @@ function fieldDialog(id) {
     url: 'Web link (URL)',
     select: 'Select (one option)',
     multiselect: 'Multi-select (several options)',
+    file: 'File (document upload)',
+    image: 'Image (photo upload)',
   };
   const dialog = openDialog(
     f ? 'Edit field' : 'Add a field',

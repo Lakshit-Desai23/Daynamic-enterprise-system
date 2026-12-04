@@ -72,7 +72,10 @@ export function validateRecordPolicies(d: Definition) {
           'Invalid record validation rule.',
         );
         ids.add(rule.id);
-        assert(left.type !== 'multiselect', 'Record rules cannot compare multi-select fields.');
+        assert(
+          !['multiselect', 'file', 'image'].includes(left.type),
+          'Record rules cannot compare multi-select or file fields.',
+        );
         if (rule.when) {
           const conditionField = m.fields.find((f) => f.id === rule.when!.field);
           assert(

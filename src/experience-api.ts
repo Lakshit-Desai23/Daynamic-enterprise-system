@@ -9,6 +9,17 @@ import { body, json } from './http.ts';
 import { queryRecords } from './data-tools.ts';
 import { documentData } from './documents.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+const imageTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+/** Recognises raster images by their first bytes; SVG and everything else stay plain files. */
+export function sniffImage(content: Buffer) {
+  const starts = (...bytes: number[]) => bytes.every((b, i) => content[i] === b);
+  if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'image/png';
+  if (starts(0xff, 0xd8, 0xff)) return 'image/jpeg';
+  if (starts(0x47, 0x49, 0x46, 0x38)) return 'image/gif';
+  if (starts(0x52, 0x49, 0x46, 0x46) && content.subarray(8, 12).toString('latin1') === 'WEBP')
+    return 'image/webp';
+  return 'application/octet-stream';
+}
 export function setupExperience(store: Store) {
   store.addTenantSchema(`
   CREATE TABLE IF NOT EXISTS local_action_runs(app TEXT NOT NULL,actor TEXT NOT NULL,key TEXT NOT NULL,fingerprint TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(app,actor,key));
@@ -339,7 +350,10 @@ export async function experienceApi(
   store.authorize(d, model, actor, 'read');
   store.get(d.id, model, id);
   assert(
-    d.models.find((m) => m.id === model)?.attachments,
+    d.models.find((m) => m.id === model)?.attachments ||
+      d.models
+        .find((m) => m.id === model)
+        ?.fields.some((f) => f.type === 'file' || f.type === 'image'),
     'Attachments are not enabled for this form.',
     404,
   );
@@ -362,6 +376,18 @@ export async function experienceApi(
       .prepare('SELECT * FROM attachments WHERE app=? AND model=? AND record=? AND id=?')
       .get(d.id, model, id, download);
     assert(file, 'File not found.', 404);
+    // Only sniffed raster images are shown inline, in a sandbox; everything else downloads.
+    if (url.searchParams.get('inline') === '1' && imageTypes.includes(String(file.mime))) {
+      res.writeHead(200, {
+        'Content-Type': String(file.mime),
+        'Content-Disposition': 'inline',
+        'Cache-Control': 'private, max-age=300',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+      });
+      res.end(Buffer.from(file.content as Uint8Array));
+      return true;
+    }
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',
       'Content-Disposition': `attachment; filename="attachment"; filename*=UTF-8''${encodeURIComponent(String(file.name))}`,
@@ -380,6 +406,13 @@ export async function experienceApi(
       .prepare('SELECT id FROM attachments WHERE app=? AND model=? AND record=? AND id=?')
       .get(d.id, model, id, input.file);
     assert(file, 'File not found.', 404);
+    const row = store.get(d.id, model, id),
+      usedBy = d.models
+        .find((m) => m.id === model)!
+        .fields.find(
+          (f) => (f.type === 'file' || f.type === 'image') && row.values[f.id] === input.file,
+        );
+    assert(!usedBy, `This file is used in the ${usedBy?.name} field. Clear the field first.`, 409);
     store.transaction(() => {
       store.tenant(d.id).prepare('DELETE FROM attachments WHERE id=?').run(input.file);
       store.audit(d.id, actor, 'file.deleted', model, id, { file: input.file });
@@ -430,7 +463,7 @@ export async function experienceApi(
         model,
         id,
         input.name,
-        'application/octet-stream',
+        sniffImage(content),
         content.length,
         hash,
         content,

@@ -27,6 +27,7 @@ export function formatValue(field, value, money) {
         (field.maximum === 100 && /rate|%/i.test(field.name) ? '%' : ''),
     );
   if (field.type === 'boolean') return value ? 'Yes' : 'No';
+  if (field.type === 'file' || field.type === 'image') return 'Attached';
   if (field.type === 'multiselect') return esc(Array.isArray(value) ? value.join(', ') : value);
   if (field.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value))
     return esc(

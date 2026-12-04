@@ -583,3 +583,26 @@
   flex: none;
   accent-color: var(--client-primary, #176b52);
 }
+
+.rt-thumb {
+  display: block;
+  width: 56px;
+  height: 42px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid #dbe3de;
+}
+.rt-thumb.large {
+  width: 160px;
+  height: 120px;
+}
+.rt-fields .rt-file-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  font-weight: 400;
+}
+.rt-file-field small {
+  color: #8a9b90;
+}

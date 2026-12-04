@@ -25,6 +25,8 @@ export const validators = {
     v.length <= 100 &&
     new Set(v).size === v.length &&
     v.every((o) => typeof o === 'string' && !!f.options?.includes(o)),
+  file: (v: unknown) => typeof v === 'string' && /^[0-9a-f-]{36}$/.test(v),
+  image: (v: unknown) => typeof v === 'string' && /^[0-9a-f-]{36}$/.test(v),
   // Local wall-clock date and time as entered (YYYY-MM-DDTHH:MM), without a time zone.
   datetime: (v: unknown) =>
     typeof v === 'string' &&
