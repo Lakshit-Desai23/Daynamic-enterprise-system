@@ -1,6 +1,7 @@
 import { matches } from './predicates.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import { DatabaseRouter } from './tenancy.ts';
+import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { assert } from './errors.ts';
 import { roleOf, actorId } from './auth.ts';
@@ -20,12 +21,19 @@ export class Store {
     event: string,
     actor: string | Principal,
   ) => void;
-  constructor(path = ':memory:') {
+  /**
+   * `tenancy` 'shared' keeps every application in one file (the default). 'separate' gives each
+   * application its own database: in memory for ':memory:', else under `tenants/` beside the
+   * control file. FORMA_TENANCY=separate selects it when no option is passed (used by tests).
+   */
+  constructor(path = ':memory:', tenancy?: 'shared' | 'separate') {
+    const separate = (tenancy ?? process.env.FORMA_TENANCY) === 'separate';
     this.router = new DatabaseRouter({
       control: path,
-      tenantDirectory: null,
-      shared: true,
-      controlSchema: '',
+      tenantDirectory: separate && path !== ':memory:' ? join(dirname(path), 'tenants') : null,
+      shared: !separate,
+      controlSchema:
+        'CREATE TABLE IF NOT EXISTS tenants (id TEXT PRIMARY KEY, created TEXT NOT NULL);',
       tenantSchema: '',
     });
     this.addTenantSchema(`
@@ -37,9 +45,11 @@ export class Store {
       CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, app TEXT NOT NULL, actor TEXT NOT NULL, event TEXT NOT NULL, model TEXT, record TEXT, detail TEXT NOT NULL, at TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS definition_versions (app TEXT NOT NULL, revision INTEGER NOT NULL, definition TEXT NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(app,revision));
       CREATE TABLE IF NOT EXISTS releases (id TEXT PRIMARY KEY, app TEXT NOT NULL, revision INTEGER NOT NULL, models TEXT NOT NULL, hash TEXT NOT NULL, archive BLOB NOT NULL, actor TEXT NOT NULL, at TEXT NOT NULL);`);
-    this.db.exec(
-      "INSERT OR IGNORE INTO definition_versions SELECT id,json_extract(definition,'$.revision'),definition,'legacy',strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM apps",
-    );
+    if (this.router.shared)
+      this.db.exec(
+        `INSERT OR IGNORE INTO definition_versions SELECT id,json_extract(definition,'$.revision'),definition,'legacy',strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM apps;
+        INSERT OR IGNORE INTO tenants SELECT id,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM apps ORDER BY rowid;`,
+      );
   }
   /**
    * The single database while every tenant shares one file. Being replaced module by module by
@@ -69,35 +79,43 @@ export class Store {
     return this.router.transaction(fn);
   }
   apps(): Definition[] {
-    return this.db
-      .prepare('SELECT definition FROM apps ORDER BY rowid')
+    return this.control()
+      .prepare('SELECT id FROM tenants ORDER BY rowid')
       .all()
-      .map((r) => JSON.parse(r.definition as string));
+      .map((r) => this.definition(r.id as string));
   }
   definition(id: string): Definition {
-    const row = this.db.prepare('SELECT definition FROM apps WHERE id = ?').get(id);
+    const row = this.tenant(id).prepare('SELECT definition FROM apps WHERE id = ?').get(id);
     assert(row, 'Application not found.', 404);
     return JSON.parse(row.definition as string);
   }
   addApp(d: Definition) {
-    this.db.prepare('INSERT INTO apps (id, definition) VALUES (?, ?)').run(d.id, JSON.stringify(d));
-    this.version(d, 'admin');
-    this.audit(d.id, 'admin', 'app.created', null, null, { name: d.name });
+    this.transaction(() => {
+      this.router
+        .tenant(d.id, true)
+        .prepare('INSERT INTO apps (id, definition) VALUES (?, ?)')
+        .run(d.id, JSON.stringify(d));
+      this.version(d, 'admin');
+      this.audit(d.id, 'admin', 'app.created', null, null, { name: d.name });
+      this.control()
+        .prepare('INSERT INTO tenants (id, created) VALUES (?, ?)')
+        .run(d.id, new Date().toISOString());
+    });
   }
   version(d: Definition, actor: string | Principal) {
-    this.db
+    this.tenant(d.id)
       .prepare('INSERT INTO definition_versions VALUES (?,?,?,?,?)')
       .run(d.id, d.revision, JSON.stringify(d), actorId(actor), new Date().toISOString());
   }
   history(app: string) {
-    return this.db
+    return this.tenant(app)
       .prepare(
         'SELECT revision,actor,at FROM definition_versions WHERE app=? ORDER BY revision DESC LIMIT 100',
       )
       .all(app);
   }
   snapshot(app: string, revision: number): Definition {
-    const row = this.db
+    const row = this.tenant(app)
       .prepare('SELECT definition FROM definition_versions WHERE app=? AND revision=?')
       .get(app, revision);
     assert(row, 'Version not found.', 404);
@@ -111,7 +129,7 @@ export class Store {
     record: string | null,
     detail: unknown,
   ) {
-    this.db
+    this.tenant(app)
       .prepare(
         'INSERT INTO audit (app, actor, event, model, record, detail, at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       )
@@ -126,7 +144,7 @@ export class Store {
       );
   }
   activity(app: string) {
-    return this.db
+    return this.tenant(app)
       .prepare('SELECT * FROM audit WHERE app = ? ORDER BY id DESC LIMIT 100')
       .all(app)
       .map((r) => ({ ...(r as AuditRow), detail: JSON.parse(r.detail as string) as unknown }));
@@ -163,7 +181,7 @@ export class Store {
           const values = calculateRecord(this, next, replacement, row.values, row.id);
           this.validate(next, replacement, values, row.id);
           if (JSON.stringify(values) !== JSON.stringify(row.values))
-            this.db
+            this.tenant(next.id)
               .prepare(
                 'UPDATE records SET payload=?,revision=revision+1,updated=? WHERE app=? AND model=? AND id=?',
               )
@@ -171,7 +189,7 @@ export class Store {
         }
       }
       next.revision = expected + 1;
-      this.db
+      this.tenant(next.id)
         .prepare('UPDATE apps SET definition = ? WHERE id = ?')
         .run(JSON.stringify(next), next.id);
       this.version(next, identity);
@@ -198,7 +216,7 @@ export class Store {
     );
   }
   rawList(app: string, model: string): RecordRow[] {
-    return this.db
+    return this.tenant(app)
       .prepare('SELECT * FROM records WHERE app = ? AND model = ? ORDER BY created DESC, id')
       .all(app, model)
       .map((row) => this.decode(row));
@@ -214,7 +232,7 @@ export class Store {
     };
   }
   get(app: string, model: string, id: string): RecordRow {
-    const row = this.db
+    const row = this.tenant(app)
       .prepare('SELECT * FROM records WHERE app = ? AND model = ? AND id = ?')
       .get(app, model, id);
     assert(row, 'Record not found.', 404);
@@ -239,7 +257,7 @@ export class Store {
     for (const keys of m.uniqueTogether || []) {
       if (keys.some((k) => values[k] === undefined || values[k] === null || values[k] === ''))
         continue;
-      const match = this.db
+      const match = this.tenant(d.id)
         .prepare(
           'SELECT id FROM records WHERE app=? AND model=? AND id!=? AND ' +
             keys.map(() => 'json_extract(payload,?)=?').join(' AND ') +
@@ -281,13 +299,13 @@ export class Store {
       }
       if (f.type === 'relation')
         assert(
-          this.db
+          this.tenant(d.id)
             .prepare('SELECT 1 FROM records WHERE app = ? AND model = ? AND id = ?')
             .get(d.id, f.relation!, v as string),
           `${f.name}: related record does not exist.`,
         );
       if (f.unique) {
-        const match = this.db
+        const match = this.tenant(d.id)
           .prepare(
             'SELECT id FROM records WHERE app = ? AND model = ? AND json_extract(payload, ?) = ? AND id != ? LIMIT 1',
           )
@@ -334,7 +352,7 @@ export class Store {
       this.validate(d, m, data);
       const id = randomUUID(),
         at = new Date().toISOString();
-      this.db
+      this.tenant(app)
         .prepare('INSERT INTO records VALUES (?, ?, ?, ?, ?, ?, ?)')
         .run(app, model, id, JSON.stringify(data), 1, at, at);
       this.audit(app, actor, 'record.created', model, id, { fields: Object.keys(data) });
@@ -397,19 +415,19 @@ export class Store {
       checkReferenceLocks(this, d, m, result.values);
       result.values = calculateRecord(this, d, m, result.values, id);
       this.validate(d, m, result.values, id);
-      this.db
+      this.tenant(app)
         .prepare(
           'UPDATE records SET payload = ?, revision = revision + 1, updated = ? WHERE app = ? AND model = ? AND id = ?',
         )
         .run(JSON.stringify(result.values), new Date().toISOString(), app, model, id);
       if (typeof actor !== 'string' && actor.automation && actor.origin)
-        this.db
+        this.tenant(app)
           .prepare(
             'INSERT INTO record_origins VALUES (?,?,?,?,?) ON CONFLICT(app,model,record) DO UPDATE SET origin=excluded.origin,revision=excluded.revision',
           )
           .run(app, model, id, actor.origin, row.revision + 1);
       else
-        this.db
+        this.tenant(app)
           .prepare('DELETE FROM record_origins WHERE app=? AND model=? AND record=?')
           .run(app, model, id);
       this.audit(app, actor, result.event, model, id, result.detail);
@@ -436,7 +454,7 @@ export class Store {
       for (const m of d.models)
         for (const f of m.fields.filter((f) => f.type === 'relation' && f.relation === model))
           assert(
-            !this.db
+            !this.tenant(app)
               .prepare(
                 'SELECT 1 FROM records WHERE app = ? AND model = ? AND json_extract(payload, ?) = ? LIMIT 1',
               )
@@ -444,7 +462,7 @@ export class Store {
             `This record is used by ${m.name}. Remove that reference first.`,
             409,
           );
-      this.db
+      this.tenant(app)
         .prepare('DELETE FROM records WHERE app = ? AND model = ? AND id = ?')
         .run(app, model, id);
       this.audit(app, actor, 'record.deleted', model, id, { revision: row.revision });

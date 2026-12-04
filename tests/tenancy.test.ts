@@ -17,12 +17,12 @@ const memory = (maxOpen?: number) =>
   });
 const add = (r: DatabaseRouter, app: string, id: string) =>
   r
-    .tenant(app)
+    .tenant(app, true)
     .prepare('INSERT INTO items VALUES (?, ?)')
     .run(id, app + ':' + id);
 const ids = (r: DatabaseRouter, app: string) =>
   r
-    .tenant(app)
+    .tenant(app, true)
     .prepare('SELECT id FROM items ORDER BY id')
     .all()
     .map((row) => row.id);
@@ -184,7 +184,22 @@ test('tenant tables registered later reach open tenants and tenants opened after
   add(r, 'alpha', '1');
   r.addTenantSchema('CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY);');
   r.tenant('alpha').prepare('INSERT INTO notes VALUES (?)').run('a');
-  r.tenant('beta').prepare('INSERT INTO notes VALUES (?)').run('b');
+  r.tenant('beta', true).prepare('INSERT INTO notes VALUES (?)').run('b');
   assert.equal(r.tenant('beta').prepare('SELECT COUNT(*) AS n FROM items').get()!.n, 0);
   r.close();
+});
+
+test('an unknown tenant is refused instead of creating an empty database', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'forma-tenancy-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const options = { control: ':memory:', tenantDirectory: dir, controlSchema, tenantSchema };
+  const r = new DatabaseRouter(options);
+  assert.throws(() => r.tenant('missing'), /Application not found/);
+  assert.deepEqual(await readdir(dir), []);
+  add(r, 'present', '1');
+  r.close();
+  const reopened = new DatabaseRouter(options);
+  assert.deepEqual(ids(reopened, 'present'), ['1']);
+  assert.throws(() => memory().tenant('missing'), /Application not found/);
+  reopened.close();
 });

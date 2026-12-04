@@ -25,6 +25,7 @@ const resetTables = [
   'audit',
   'records',
   'apps',
+  'tenants',
   'business_pack_library',
 ] as const;
 

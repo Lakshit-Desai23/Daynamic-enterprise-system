@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { assert } from './errors.ts';
 
@@ -79,8 +79,11 @@ export class DatabaseRouter {
     return this.join(this.control);
   }
 
-  /** The database of one tenant, opened and initialised on first use. */
-  tenant(app: string): DatabaseSync {
+  /**
+   * The database of one tenant. An unknown tenant is refused (404) unless `create` is set, so a
+   * mistyped or forged ID never creates an empty database file.
+   */
+  tenant(app: string, create = false): DatabaseSync {
     if (this.shared) {
       tenantFileName(app);
       return this.controlDb();
@@ -91,11 +94,11 @@ export class DatabaseRouter {
       this.tenants.delete(app);
       this.tenants.set(app, db);
     } else {
-      const file = tenantFileName(app);
+      const file = tenantFileName(app),
+        path = this.options.tenantDirectory ? join(this.options.tenantDirectory, file) : null;
+      assert(create || (path !== null && existsSync(path)), 'Application not found.', 404);
       this.evictIdle();
-      db = new DatabaseSync(
-        this.options.tenantDirectory ? join(this.options.tenantDirectory, file) : ':memory:',
-      );
+      db = new DatabaseSync(path ?? ':memory:');
       db.exec(pragmas);
       for (const sql of this.tenantSchemas) db.exec(sql);
       this.tenants.set(app, db);
@@ -195,6 +198,8 @@ export class DatabaseRouter {
   }
 
   private evictIdle() {
+    // In-memory tenants live only in their connection; closing one would lose its data.
+    if (!this.options.tenantDirectory) return;
     const limit = this.options.maxOpen ?? 200;
     for (const [app, db] of this.tenants) {
       if (this.tenants.size < limit) break;
