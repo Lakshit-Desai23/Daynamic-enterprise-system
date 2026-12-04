@@ -246,6 +246,45 @@ export class Store {
       403,
     );
   }
+  /**
+   * The record filter of a person whose role sees only some records of a model, or null for every
+   * record. Internal callers (a role name, automations) are not limited.
+   */
+  rowScope(d: Definition, model: string, actor: string | Principal) {
+    if (typeof actor === 'string' || actor.automation) return null;
+    const scope = d.roles
+      .find((r) => r.id === actor.role)
+      ?.permissions.find((p) => p.model === model)?.scope;
+    if (!scope) return null;
+    return {
+      field: scope.field,
+      value: (scope.match === 'user' ? actor.userId : actor.branch) || null,
+    };
+  }
+  canSee(d: Definition, model: string, actor: string | Principal, values: Record<string, unknown>) {
+    const scope = this.rowScope(d, model, actor);
+    return !scope || (scope.value !== null && values[scope.field] === scope.value);
+  }
+  /** SQL condition for queries over `records`; a person without a branch sees nothing. */
+  scopeSql(d: Definition, model: string, actor: string | Principal) {
+    const scope = this.rowScope(d, model, actor);
+    if (!scope) return { sql: '', args: [] as string[] };
+    if (scope.value === null) return { sql: ' AND 0', args: [] as string[] };
+    return { sql: ' AND json_extract(payload,?)=?', args: ['$.' + scope.field, scope.value] };
+  }
+  /** One record for a person: hidden records answer 404 exactly like missing ones. */
+  read(
+    app: string,
+    model: string,
+    id: string,
+    actor: string | Principal,
+    d: Definition = this.definition(app),
+  ): RecordRow {
+    this.authorize(d, model, actor, 'read');
+    const row = this.get(app, model, id);
+    assert(this.canSee(d, model, actor, row.values), 'Record not found.', 404);
+    return row;
+  }
   rawList(app: string, model: string): RecordRow[] {
     return this.tenant(app)
       .prepare('SELECT * FROM records WHERE app = ? AND model = ? ORDER BY created DESC, id')
@@ -273,7 +312,7 @@ export class Store {
     const d = this.definition(app);
     this.model(d, model);
     this.authorize(d, model, actor, 'read');
-    return this.rawList(app, model);
+    return this.rawList(app, model).filter((row) => this.canSee(d, model, actor, row.values));
   }
   validate(d: Definition, m: Model, values: Record<string, unknown>, id?: string) {
     assert(
@@ -319,6 +358,19 @@ export class Store {
       );
       if (empty) continue;
       assert(validators[f.type](v, f), `${f.name} must be a valid ${f.type}.`);
+      if (f.type === 'user') {
+        let member: Record<string, unknown> | undefined;
+        try {
+          member = this.control()
+            .prepare(
+              'SELECT 1 AS ok FROM memberships WHERE app=? AND user=? UNION SELECT 1 FROM users WHERE id=? AND studio_admin=1 AND enabled=1',
+            )
+            .get(d.id, v as string, v as string);
+        } catch {
+          member = undefined;
+        }
+        assert(member, `${f.name} must be a member of this application.`);
+      }
       if (f.type === 'file' || f.type === 'image') {
         let file: Record<string, unknown> | undefined;
         try {
@@ -394,9 +446,17 @@ export class Store {
         );
         data[w.field] = seed && data[w.field] ? data[w.field] : w.initial;
       }
+      const scope = this.rowScope(d, model, actor);
+      if (scope?.value && [undefined, null, ''].includes(data[scope.field] as any))
+        data[scope.field] = scope.value; // A limited person's new record is their own.
       checkReferenceLocks(this, d, m, data);
       data = calculateRecord(this, d, m, data);
       this.validate(d, m, data);
+      assert(
+        this.canSee(d, model, actor, data),
+        'You can only create records that stay within your access.',
+        403,
+      );
       const id = randomUUID(),
         at = new Date().toISOString();
       this.tenant(app)
@@ -452,6 +512,7 @@ export class Store {
       const m = this.model(d, model);
       this.authorize(d, model, actor, 'update');
       const row = this.get(app, model, id);
+      assert(this.canSee(d, model, actor, row.values), 'Record not found.', 404);
       assert(
         row.revision === expected,
         'This record was updated elsewhere. Refresh and try again.',
@@ -462,6 +523,11 @@ export class Store {
       checkReferenceLocks(this, d, m, result.values);
       result.values = calculateRecord(this, d, m, result.values, id);
       this.validate(d, m, result.values, id);
+      assert(
+        this.canSee(d, model, actor, result.values),
+        'This change would move the record outside your access.',
+        403,
+      );
       this.tenant(app)
         .prepare(
           'UPDATE records SET payload = ?, revision = revision + 1, updated = ? WHERE app = ? AND model = ? AND id = ?',
@@ -496,6 +562,7 @@ export class Store {
       const target = this.model(d, model);
       this.authorize(d, model, actor, 'delete');
       const row = this.get(app, model, id);
+      assert(this.canSee(d, model, actor, row.values), 'Record not found.', 404);
       assert(row.revision === expected, 'Record changed. Refresh first.', 409);
       checkRecordLock(this, d, target, row.values);
       for (const m of d.models)

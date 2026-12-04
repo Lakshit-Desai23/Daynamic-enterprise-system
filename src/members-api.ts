@@ -32,7 +32,7 @@ export async function membersApi(
       assert(user, 'Existing account not found.', 404);
       id = user.id as string;
     } else id = await auth.createUser(data, false);
-    auth.assign(app, id, data.role);
+    auth.assign(app, id, data.role, data.branch ?? null);
     auth.store.audit(app, identity.id, 'member.assigned', null, null, {
       user: id,
       role: data.role,
@@ -61,7 +61,7 @@ export async function membersApi(
         .control()
         .prepare('DELETE FROM memberships WHERE app=? AND user=?')
         .run(app, data.user);
-    } else auth.assign(app, data.user, data.role);
+    } else auth.assign(app, data.user, data.role, data.branch);
     auth.store.control().prepare('DELETE FROM sessions WHERE user=?').run(data.user);
     auth.store.audit(
       app,

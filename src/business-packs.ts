@@ -1227,7 +1227,7 @@ function realEstate(): Pack {
       'Not decided',
     ]),
     field('budget', 'Budget', 'currency', { required: false, minimum: 0 }),
-    text('owner', 'Assigned to', false),
+    field('owner', 'Assigned to', 'user', { required: false }),
     date('next_follow_up', 'Next follow-up', false),
     text('lost_reason', 'Reason lost', false),
     state('New', 'Contacted', 'Site visit', 'Negotiation', 'Won', 'Lost'),
@@ -1741,6 +1741,11 @@ export function businessPack(
             update: false,
             delete: false,
           });
+    // Sales executives work their own leads: those assigned to them (new leads are the creator's).
+    const leads = roles
+      .find((r) => r.id === 'sales_executive')
+      ?.permissions.find((p) => p.model === 'leads');
+    if (leads) leads.scope = { field: 'owner', match: 'user' };
   }
   const prefix = (id: string) => (namespace ? namespace + '_' + id : id);
   if (namespace) {

@@ -28,8 +28,9 @@ export function queryRecords(
   );
   assert(!sort || m.fields.some((f) => f.id === sort), 'Unknown sort field.');
   assert(['asc', 'desc'].includes(direction), 'Invalid sort order.');
-  let where = 'app=? AND model=?';
-  const values: any[] = [app, model];
+  const scope = store.scopeSql(d, model, actor);
+  let where = 'app=? AND model=?' + scope.sql;
+  const values: any[] = [app, model, ...scope.args];
   if (search) {
     where +=
       ' AND EXISTS (SELECT 1 FROM json_each(records.payload) WHERE instr(lower(CAST(value AS TEXT)),lower(?))>0)';
@@ -70,6 +71,7 @@ export function report(
   const d = store.definition(app),
     m = store.model(d, model);
   store.authorize(d, model, actor, 'read');
+  const scope = store.scopeSql(d, model, actor);
   const metric = params.get('metric') || 'count',
     field = params.get('field') || '',
     group = params.get('group') || '';
@@ -90,11 +92,12 @@ export function report(
     ...(metric === 'count' ? [] : [`$.${field}`]),
     app,
     model,
+    ...scope.args,
   ];
   return store
     .tenant(app)
     .prepare(
-      `SELECT ${groupExpr} AS label,${metricExpr} AS value,COUNT(*) AS records FROM records WHERE app=? AND model=? GROUP BY label ORDER BY records DESC,label LIMIT 100`,
+      `SELECT ${groupExpr} AS label,${metricExpr} AS value,COUNT(*) AS records FROM records WHERE app=? AND model=?${scope.sql} GROUP BY label ORDER BY records DESC,label LIMIT 100`,
     )
     .all(...args);
 }
@@ -210,7 +213,9 @@ export function exportCsv(store: Store, app: string, model: string, actor: strin
   const d = store.definition(app),
     m = store.model(d, model);
   store.authorize(d, model, actor, 'read');
-  const rows = store.rawList(app, model);
+  const rows = store
+    .rawList(app, model)
+    .filter((row) => store.canSee(store.definition(app), model, actor, row.values));
   const quote = (v: unknown) => '"' + String(v ?? '').replaceAll('"', '""') + '"';
   return (
     '\uFEFF' +

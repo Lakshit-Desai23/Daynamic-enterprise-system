@@ -59,9 +59,16 @@ export function globalSearch(store: Store, d: Definition, actor: string | Princi
   }
   return { results, total };
 }
-function filteredWhere(d: Definition, model: string, c?: Condition) {
-  let sql = 'app=? AND model=?';
-  const args: any[] = [d.id, model];
+function filteredWhere(
+  store: Store,
+  d: Definition,
+  model: string,
+  actor: string | Principal,
+  c?: Condition,
+) {
+  const scope = store.scopeSql(d, model, actor);
+  let sql = 'app=? AND model=?' + scope.sql;
+  const args: any[] = [d.id, model, ...scope.args];
   if (c) {
     const m = d.models.find((m) => m.id === model)!,
       f = m.fields.find((f) => f.id === c.field)!;
@@ -92,7 +99,7 @@ export function pageData(store: Store, d: Definition, actor: string | Principal,
       .filter((w) => w.kind === 'text' || readable(d, actor, w.model!))
       .map((w) => {
         if (w.kind === 'text') return w;
-        const { sql, args } = filteredWhere(d, w.model!, w.filter);
+        const { sql, args } = filteredWhere(store, d, w.model!, actor, w.filter);
         if (w.kind === 'list') {
           const m = d.models.find((m) => m.id === w.model)!;
           return {
@@ -178,7 +185,7 @@ export function runRecordAction(
       'This action is configured for a different trigger.',
       403,
     );
-    store.authorize(d, model, actor, 'read');
+    store.read(d.id, model, record, actor);
     assert(
       typeof input.key === 'string' &&
         /^[a-zA-Z0-9_-]{8,100}$/.test(input.key) &&
@@ -269,8 +276,25 @@ export async function experienceApi(
   res: ServerResponse,
   url: URL,
 ) {
-  if (!['search', 'pages', 'record-actions', 'onboarding', 'files', 'documents'].includes(resource))
+  if (
+    !['search', 'pages', 'record-actions', 'onboarding', 'files', 'documents', 'people'].includes(
+      resource,
+    )
+  )
     return false;
+  if (resource === 'people') {
+    assert(req.method === 'GET', 'Method not allowed.', 405);
+    json(
+      res,
+      store
+        .control()
+        .prepare(
+          'SELECT u.id,u.name FROM users u JOIN memberships m ON m.user=u.id WHERE m.app=? AND u.enabled=1 ORDER BY u.name',
+        )
+        .all(d.id),
+    );
+    return true;
+  }
   if (resource === 'documents') {
     assert(req.method === 'GET' && model && id, 'Choose a record to print.');
     json(res, documentData(store, d, actor, model, id, url.searchParams.get('template') || ''));
@@ -347,8 +371,7 @@ export async function experienceApi(
     return true;
   }
   assert(model && id, 'Choose an attachment record.');
-  store.authorize(d, model, actor, 'read');
-  store.get(d.id, model, id);
+  store.read(d.id, model, id, actor);
   assert(
     d.models.find((m) => m.id === model)?.attachments ||
       d.models

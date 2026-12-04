@@ -82,10 +82,7 @@ const server = createServer(async (req, res) => {
     const m = path.match(/^\/api\/records\/([a-z0-9_]+)(?:\/([\w-]+))?(?:\/(transition))?$/);
     if (m) {
       const [, model, id, operation] = m;
-      if (req.method === 'GET' && id) {
-        store.authorize(definition, model, principal, 'read');
-        return json(res, store.get(app, model, id));
-      }
+      if (req.method === 'GET' && id) return json(res, store.read(app, model, id, principal));
       if (req.method === 'GET' && !id)
         return json(
           res,

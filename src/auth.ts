@@ -4,7 +4,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Store } from './store.ts';
 import { assert } from './errors.ts';
 import { body, json } from './http.ts';
-export type Principal = { role: string; userId: string; automation?: boolean; origin?: string };
+export type Principal = {
+  role: string;
+  userId: string;
+  branch?: string;
+  automation?: boolean;
+  origin?: string;
+};
 export type Identity = {
   id: string;
   name: string;
@@ -63,6 +69,17 @@ export class Auth {
       CREATE TABLE IF NOT EXISTS memberships (app TEXT NOT NULL REFERENCES ${store.registryTable}(id), user TEXT NOT NULL REFERENCES users(id), role TEXT NOT NULL, PRIMARY KEY(app,user));
       CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), csrf TEXT NOT NULL, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS login_attempts (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, reset INTEGER NOT NULL);`);
+    this.migrateMemberships();
+  }
+  /** Adds the branch column to memberships created before branch access existed. */
+  private migrateMemberships() {
+    const columns = this.store
+      .control()
+      .prepare('PRAGMA table_info(memberships)')
+      .all()
+      .map((c) => c.name);
+    if (!columns.includes('branch'))
+      this.store.control().exec('ALTER TABLE memberships ADD COLUMN branch TEXT');
   }
   setupRequired() {
     return Number(this.store.control().prepare('SELECT COUNT(*) AS n FROM users').get()!.n) === 0;
@@ -92,7 +109,13 @@ export class Auth {
       .run(id, data.name.trim(), email, password, Number(admin));
     return id;
   }
-  assign(app: string, user: string, role: string) {
+  assign(app: string, user: string, role: string, branch?: string | null) {
+    assert(
+      branch === undefined ||
+        branch === null ||
+        (typeof branch === 'string' && branch.trim().length <= 120),
+      'Enter a branch name of at most 120 characters.',
+    );
     const d = this.store.definition(app);
     assert(
       d.roles.some((r) => r.id === role),
@@ -106,9 +129,9 @@ export class Auth {
     this.store
       .control()
       .prepare(
-        'INSERT INTO memberships VALUES (?,?,?) ON CONFLICT(app,user) DO UPDATE SET role=excluded.role',
+        'INSERT INTO memberships (app,user,role,branch) VALUES (?,?,?,?) ON CONFLICT(app,user) DO UPDATE SET role=excluded.role,branch=CASE WHEN ? THEN excluded.branch ELSE memberships.branch END',
       )
-      .run(app, user, role);
+      .run(app, user, role, branch?.trim() || null, branch === undefined ? 0 : 1);
   }
   resolve(req: IncomingMessage): Identity | null {
     const prefix = this.cookieName + '=';
@@ -154,6 +177,13 @@ export class Auth {
       );
     return identity;
   }
+  branchOf(app: string, user: string) {
+    const row = this.store
+      .control()
+      .prepare('SELECT branch FROM memberships WHERE app=? AND user=?')
+      .get(app, user);
+    return typeof row?.branch === 'string' && row.branch ? row.branch : undefined;
+  }
   principal(identity: Identity, app: string, req?: IncomingMessage): Principal {
     let role = identity.studioAdmin ? 'admin' : identity.memberships[app];
     assert(role, 'Application not found.', 404);
@@ -164,7 +194,8 @@ export class Auth {
       'The assigned role is unavailable.',
       403,
     );
-    return { role, userId: identity.id };
+    const branch = this.branchOf(app, identity.id);
+    return { role, userId: identity.id, ...(branch ? { branch } : {}) };
   }
   public(identity: Identity | null) {
     if (!identity) return { setupRequired: this.setupRequired(), user: null };
@@ -318,7 +349,7 @@ export class Auth {
     return this.store
       .control()
       .prepare(
-        'SELECT u.id,u.name,u.email,u.enabled,m.role FROM users u JOIN memberships m ON m.user=u.id WHERE m.app=? ORDER BY u.name',
+        'SELECT u.id,u.name,u.email,u.enabled,m.role,m.branch FROM users u JOIN memberships m ON m.user=u.id WHERE m.app=? ORDER BY u.name',
       )
       .all(app);
   }

@@ -120,9 +120,8 @@ export function documentData(
 ) {
   const t = d.documents?.find((x) => x.id === templateId && x.model === model);
   assert(t && t.roles.includes(roleOf(actor)), 'This document is not available to your role.', 403);
-  store.authorize(d, model, actor, 'read');
   const m = store.model(d, model),
-    row = store.get(d.id, model, id);
+    row = store.read(d.id, model, id, actor, d);
   assert(
     !t.condition || matches(t.condition, row.values[t.condition.field]),
     'This document is not available for the record in its current state.',
@@ -138,8 +137,9 @@ export function documentData(
       const targetModel = d.models.find((x) => x.id === target)!;
       let shown = value;
       try {
-        const related = store.get(d.id, target, value).values,
-          first = targetModel.fields.find((f) => ['text', 'email', 'phone'].includes(f.type));
+        const related = store.get(d.id, target, value).values;
+        if (!store.canSee(d, target, actor, related)) return null;
+        const first = targetModel.fields.find((f) => ['text', 'email', 'phone'].includes(f.type));
         shown = String(related.name ?? (first ? related[first.id] : '') ?? value) || value;
       } catch {
         // A deleted related record prints its stored identifier.
@@ -165,7 +165,7 @@ export function documentData(
         party = {
           model: target.id,
           title: t.party.title,
-          values: shown(target, store.get(d.id, target.id, value).values),
+          values: shown(target, store.read(d.id, target.id, value, actor, d).values),
         };
       } catch {
         party = null;
@@ -173,14 +173,15 @@ export function documentData(
   }
   let lines: Record<string, unknown>[] | null = null;
   if (t.lines && readable(d, actor, t.lines.model)) {
-    const lineModel = d.models.find((x) => x.id === t.lines!.model)!;
+    const lineModel = d.models.find((x) => x.id === t.lines!.model)!,
+      lineScope = store.scopeSql(d, lineModel.id, actor);
     // Lines print in the order they were entered (rowid), even within the same millisecond.
     lines = store
       .tenant(d.id)
       .prepare(
-        'SELECT * FROM records WHERE app=? AND model=? AND json_extract(payload,?)=? ORDER BY created,rowid',
+        `SELECT * FROM records WHERE app=? AND model=? AND json_extract(payload,?)=?${lineScope.sql} ORDER BY created,rowid`,
       )
-      .all(d.id, lineModel.id, '$.' + t.lines.relation, id)
+      .all(d.id, lineModel.id, '$.' + t.lines.relation, id, ...lineScope.args)
       .map((r) => shown(lineModel, store.decode(r).values));
   }
   let profile: Record<string, unknown> | undefined;

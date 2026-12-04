@@ -14,6 +14,7 @@ export type FieldType =
   | 'url'
   | 'file'
   | 'image'
+  | 'user'
   | 'relation';
 export type Operand = { field: string } | { value: string | number | boolean | null };
 export type Formula = {
@@ -86,6 +87,11 @@ export type Permission = {
   create: boolean;
   update: boolean;
   delete: boolean;
+  /**
+   * Limits the role to some records: 'user' = the user field names the person (own records),
+   * 'branch' = the field equals the branch of the person's membership.
+   */
+  scope?: { field: string; match: 'user' | 'branch' };
 };
 export type Role = { id: string; name: string; permissions: Permission[] };
 export type Condition = {

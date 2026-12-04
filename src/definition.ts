@@ -129,6 +129,20 @@ export function validateDefinition(input: unknown): Definition {
         p.read || !(p.create || p.update || p.delete),
         'Write permissions require read access.',
       );
+      if (p.scope !== undefined) {
+        const field = d.models
+          .find((m) => m.id === p.model)!
+          .fields.find((f) => f.id === p.scope!.field);
+        assert(role.id !== 'admin', 'Administrators always see every record.');
+        assert(
+          field &&
+            !field.formula &&
+            !field.rollup &&
+            ((p.scope.match === 'user' && field.type === 'user') ||
+              (p.scope.match === 'branch' && ['text', 'select'].includes(field.type))),
+          `${role.name}: record access needs a team-member field (own records) or a text/select field (branch).`,
+        );
+      }
     }
   }
   for (const w of d.workflows) {

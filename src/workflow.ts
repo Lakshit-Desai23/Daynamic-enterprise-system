@@ -48,6 +48,7 @@ export function transition(
       m = store.model(d, model);
     store.authorize(d, model, actor, 'update');
     const row = store.get(app, model, record);
+    assert(store.canSee(d, model, actor, row.values), 'Record not found.', 404);
     assert(
       row.revision === revision,
       'This record was updated elsewhere. Refresh and try again.',

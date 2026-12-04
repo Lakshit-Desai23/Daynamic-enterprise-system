@@ -30,6 +30,7 @@ export function mountRuntime(root, definition, base) {
     rows = [],
     search = '',
     relations = {},
+    people = null,
     generation = 0,
     page = 1,
     total = 0,
@@ -99,6 +100,7 @@ export function mountRuntime(root, definition, base) {
       return `<span class="rt-badge ${['Won', 'Approved', 'Shipped', 'Active'].includes(value) ? 'positive' : ''}">${esc(value)}</span>`;
     if (f.type === 'relation')
       return esc(relations[f.relation]?.find((r) => r.id === value)?.label || value);
+    if (f.type === 'user') return esc(people?.find((p) => p.id === value)?.name || 'Former member');
     if (f.type === 'multiselect')
       return Array.isArray(value) && value.length
         ? value.map((v) => `<span class="rt-badge">${esc(v)}</span>`).join(' ')
@@ -214,6 +216,9 @@ export function mountRuntime(root, definition, base) {
         params.set('filterValue', filter);
       }
       const loaded = await request(endpoint(modelId) + '?' + params, {}, role);
+      // Names of the app's members, loaded once when a model has a team-member field.
+      if (people === null && d.models.some((x) => x.fields.some((f) => f.type === 'user')))
+        people = await request(`${base}/people`, {}, role).catch(() => []);
       const lookup = {};
       await Promise.all(
         [...new Set(m.fields.filter((f) => f.type === 'relation').map((f) => f.relation))].map(
@@ -370,11 +375,13 @@ export function mountRuntime(root, definition, base) {
       const attrs = `name="${f.id}" data-base-disabled="${disabled}" data-base-required="${f.required}" ${f.minimum !== undefined ? 'min="' + f.minimum + '"' : ''} ${f.maximum !== undefined ? 'max="' + f.maximum + '"' : ''} ${disabled ? 'disabled' : ''} ${f.required ? 'required' : ''}`;
       if (f.type === 'boolean')
         return `<select ${attrs}><option value="" ${value === '' ? 'selected' : ''}>Choose…</option><option value="true" ${value === true ? 'selected' : ''}>Yes</option><option value="false" ${value === false ? 'selected' : ''}>No</option></select>`;
-      if (f.type === 'select' || f.type === 'relation') {
+      if (f.type === 'select' || f.type === 'relation' || f.type === 'user') {
         const options =
           f.type === 'select'
             ? f.options.map((o) => ({ id: o, label: o }))
-            : editRelations[f.relation] || [];
+            : f.type === 'user'
+              ? (people || []).map((p) => ({ id: p.id, label: p.name }))
+              : editRelations[f.relation] || [];
         return `<select ${attrs}><option value="">Choose…</option>${value && !options.some((o) => o.id === value) ? `<option value="${esc(value)}" selected>${esc(value)}</option>` : ''}${options.map((o) => `<option value="${esc(o.id)}" ${o.id === value ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>${f.type === 'relation' && !permission(f.relation)?.read ? '<small>Read access to related records is needed to choose a value.</small>' : ''}`;
       }
       if (f.type === 'multiselect') {

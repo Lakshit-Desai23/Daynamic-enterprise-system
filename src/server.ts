@@ -239,10 +239,7 @@ const server = createServer(async (req, res) => {
       return;
     if (resource === 'records') {
       assert(model, 'Model is required.');
-      if (req.method === 'GET' && id) {
-        store.authorize(d, model, principal, 'read');
-        return json(res, store.get(app, model, id));
-      }
+      if (req.method === 'GET' && id) return json(res, store.read(app, model, id, principal));
       if (req.method === 'GET' && !id)
         return json(
           res,

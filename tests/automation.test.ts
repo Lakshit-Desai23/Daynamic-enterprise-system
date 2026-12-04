@@ -39,7 +39,10 @@ function user(store: Store, app: string, id: string, role = 'viewer') {
     .control()
     .prepare('INSERT INTO users VALUES (?,?,?,?,0,1)')
     .run(id, id, id + '@example.test', 'not-a-login-hash');
-  store.control().prepare('INSERT INTO memberships VALUES (?,?,?)').run(app, id, role);
+  store
+    .control()
+    .prepare('INSERT INTO memberships (app,user,role) VALUES (?,?,?)')
+    .run(app, id, role);
 }
 test('computed fields are immutable, chained and recomputed on every record write', (t) => {
   const store = new Store(),
