@@ -74,7 +74,11 @@ export function validateDefinition(input: unknown): Definition {
           (f.unique === undefined || typeof f.unique === 'boolean'),
         `Invalid field: ${f.id}`,
       );
-      if (f.type === 'select')
+      assert(
+        !(f.unique && f.type === 'multiselect'),
+        `${f.name}: multi-select fields cannot be unique.`,
+      );
+      if (f.type === 'select' || f.type === 'multiselect')
         assert(
           Array.isArray(f.options) &&
             f.options.length > 0 &&

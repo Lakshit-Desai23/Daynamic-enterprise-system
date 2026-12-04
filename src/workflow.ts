@@ -6,6 +6,12 @@ import { roleOf, actorId } from './auth.ts';
 import type { Principal } from './auth.ts';
 export function matches(condition: Condition, value: unknown): boolean {
   const { operator: op, value: target } = condition;
+  if (Array.isArray(value)) {
+    if (op === 'not_empty') return value.length > 0;
+    if (op === 'eq') return value.includes(target);
+    if (op === 'neq') return !value.includes(target);
+    return false;
+  }
   if (op === 'not_empty') return value !== undefined && value !== null && value !== '';
   if (op === 'eq') return value !== undefined && value !== null && String(value) === target;
   if (op === 'neq') return String(value ?? '') !== target;

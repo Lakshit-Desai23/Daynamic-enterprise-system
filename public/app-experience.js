@@ -4,6 +4,12 @@ const esc = (v) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
   );
 export function conditionMatches(c, v) {
+  if (Array.isArray(v)) {
+    if (c.operator === 'not_empty') return v.length > 0;
+    if (c.operator === 'eq') return v.includes(c.value);
+    if (c.operator === 'neq') return !v.includes(c.value);
+    return false;
+  }
   if (c.operator === 'not_empty') return v !== undefined && v !== null && v !== '';
   if (c.operator === 'eq') return v !== undefined && v !== null && String(v) === c.value;
   if (c.operator === 'neq') return String(v ?? '') !== c.value;

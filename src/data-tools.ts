@@ -39,7 +39,10 @@ export function queryRecords(
     filter = params.get('filterValue');
   if (field) {
     assert(m.fields.some((f) => f.id === field) && filter !== null, 'Invalid filter.');
-    where += ' AND CAST(json_extract(payload,?) AS TEXT)=?';
+    where +=
+      m.fields.find((f) => f.id === field)!.type === 'multiselect'
+        ? ' AND EXISTS (SELECT 1 FROM json_each(records.payload,?) WHERE value=?)'
+        : ' AND CAST(json_extract(payload,?) AS TEXT)=?';
     values.push(`$.${field}`, filter);
   }
   const total = Number(
@@ -181,6 +184,11 @@ export function importCsv(
               v = cells[header.indexOf(id)];
             let value: unknown = v === '' ? null : v;
             if (v !== '' && ['number', 'currency'].includes(f.type)) value = Number(v);
+            if (v !== '' && f.type === 'multiselect')
+              value = v
+                .split(';')
+                .map((part) => part.trim())
+                .filter(Boolean);
             if (v !== '' && f.type === 'boolean') {
               assert(
                 ['true', 'false'].includes(v),
@@ -212,6 +220,7 @@ export function exportCsv(store: Store, app: string, model: string, actor: strin
         m.fields
           .map((f) => {
             let v = row.values[f.id];
+            if (Array.isArray(v)) v = v.join('; ');
             if (typeof v === 'string' && /^[\s]*[=+\-@]/.test(v)) v = "'" + v;
             return quote(v);
           })

@@ -636,7 +636,11 @@ function fieldDialog(id) {
     'currency',
     'boolean',
     'date',
+    'datetime',
+    'time',
+    'url',
     'select',
+    'multiselect',
     'relation',
   ];
   const dialog = openDialog(
@@ -651,7 +655,7 @@ function fieldDialog(id) {
         required: data.has('required'),
         unique: data.has('unique'),
       };
-      if (field.type === 'select')
+      if (field.type === 'select' || field.type === 'multiselect')
         field.options = data
           .get('options')
           .split('\n')
@@ -681,8 +685,9 @@ function fieldDialog(id) {
   );
   readCalculation = mountCalculationEditor(dialog, m, f, d);
   const update = () => {
-    dialog.querySelector('[data-options]').hidden =
-      dialog.querySelector('[name="type"]').value !== 'select';
+    dialog.querySelector('[data-options]').hidden = !['select', 'multiselect'].includes(
+      dialog.querySelector('[name="type"]').value,
+    );
     dialog.querySelector('[data-relation]').hidden =
       dialog.querySelector('[name="type"]').value !== 'relation';
   };

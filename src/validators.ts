@@ -20,4 +20,24 @@ export const validators = {
   select: (v: unknown, f: { options?: string[] }) =>
     typeof v === 'string' && !!f.options?.includes(v),
   relation: (v: unknown) => typeof v === 'string' && /^[\w-]{1,100}$/.test(v),
+  multiselect: (v: unknown, f: { options?: string[] }) =>
+    Array.isArray(v) &&
+    v.length <= 100 &&
+    new Set(v).size === v.length &&
+    v.every((o) => typeof o === 'string' && !!f.options?.includes(o)),
+  // Local wall-clock date and time as entered (YYYY-MM-DDTHH:MM), without a time zone.
+  datetime: (v: unknown) =>
+    typeof v === 'string' &&
+    /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(v) &&
+    !Number.isNaN(Date.parse(v + ':00Z')) &&
+    new Date(v + ':00Z').toISOString().slice(0, 16) === v,
+  time: (v: unknown) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v),
+  url: (v: unknown) => {
+    if (typeof v !== 'string' || v.length > 2048 || !/^https?:\/\//i.test(v)) return false;
+    try {
+      return ['http:', 'https:'].includes(new URL(v).protocol);
+    } catch {
+      return false;
+    }
+  },
 };

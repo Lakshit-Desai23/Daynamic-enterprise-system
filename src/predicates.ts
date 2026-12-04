@@ -1,6 +1,12 @@
 import type { Condition, Model } from './types.ts';
 import { assert } from './errors.ts';
 export function matches(c: Condition, value: unknown) {
+  if (Array.isArray(value)) {
+    if (c.operator === 'not_empty') return value.length > 0;
+    if (c.operator === 'eq') return value.includes(c.value);
+    if (c.operator === 'neq') return !value.includes(c.value);
+    return false;
+  }
   if (c.operator === 'not_empty') return value !== undefined && value !== null && value !== '';
   if (c.operator === 'eq')
     return value !== undefined && value !== null && String(value) === c.value;

@@ -72,6 +72,7 @@ export function validateRecordPolicies(d: Definition) {
           'Invalid record validation rule.',
         );
         ids.add(rule.id);
+        assert(left.type !== 'multiselect', 'Record rules cannot compare multi-select fields.');
         if (rule.when) {
           const conditionField = m.fields.find((f) => f.id === rule.when!.field);
           assert(
@@ -98,8 +99,8 @@ export function validateRecordPolicies(d: Definition) {
         if (rule.rightField) assert(right, 'Unknown comparison field.');
         if (!['eq', 'neq'].includes(rule.operator))
           assert(
-            ['number', 'currency', 'date'].includes(left.type),
-            'Ordered comparisons need numeric or date fields.',
+            ['number', 'currency', 'date', 'datetime', 'time'].includes(left.type),
+            'Ordered comparisons need numeric, date or time fields.',
           );
       }
     }

@@ -311,7 +311,8 @@ export class Store {
     }
     for (const f of m.fields) {
       const v = values[f.id];
-      const empty = v === undefined || v === null || v === '';
+      const empty =
+        v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
       assert(
         !f.required || (f.showWhen && !matches(f.showWhen, values[f.showWhen.field])) || !empty,
         `${f.name} is required.`,

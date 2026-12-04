@@ -93,6 +93,13 @@ export function mountRuntime(root, definition, base) {
       return `<span class="rt-badge ${['Won', 'Approved', 'Shipped', 'Active'].includes(value) ? 'positive' : ''}">${esc(value)}</span>`;
     if (f.type === 'relation')
       return esc(relations[f.relation]?.find((r) => r.id === value)?.label || value);
+    if (f.type === 'multiselect')
+      return Array.isArray(value) && value.length
+        ? value.map((v) => `<span class="rt-badge">${esc(v)}</span>`).join(' ')
+        : '<span class="rt-muted">—</span>';
+    if (f.type === 'url' && /^https?:\/\//i.test(value))
+      return `<a href="${esc(value)}" target="_blank" rel="noopener noreferrer">${esc(value)}</a>`;
+    if (f.type === 'datetime') return esc(String(value).replace('T', ' '));
     return esc(value);
   }
   function shell() {
@@ -364,8 +371,17 @@ export function mountRuntime(root, definition, base) {
             : editRelations[f.relation] || [];
         return `<select ${attrs}><option value="">Choose…</option>${value && !options.some((o) => o.id === value) ? `<option value="${esc(value)}" selected>${esc(value)}</option>` : ''}${options.map((o) => `<option value="${esc(o.id)}" ${o.id === value ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}</select>${f.type === 'relation' && !permission(f.relation)?.read ? '<small>Read access to related records is needed to choose a value.</small>' : ''}`;
       }
+      if (f.type === 'multiselect') {
+        const chosen = Array.isArray(value) ? value : [];
+        return `<div class="rt-multi" role="group" aria-label="${esc(f.name)}">${f.options
+          .map(
+            (o) =>
+              `<label class="rt-check"><input type="checkbox" name="${f.id}" value="${esc(o)}" data-base-disabled="${disabled}" data-base-required="false" ${chosen.includes(o) ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${esc(o)}</label>`,
+          )
+          .join('')}</div>`;
+      }
       if (f.type === 'textarea') return `<textarea ${attrs} rows="3">${esc(value)}</textarea>`;
-      return `<input ${attrs} type="${['number', 'currency'].includes(f.type) ? 'number' : f.type === 'date' ? 'date' : f.type === 'email' ? 'email' : 'text'}" ${f.type === 'currency' ? 'step="0.01"' : f.type === 'number' ? 'step="any"' : ''} value="${esc(value)}">`;
+      return `<input ${attrs} type="${['number', 'currency'].includes(f.type) ? 'number' : f.type === 'date' ? 'date' : f.type === 'datetime' ? 'datetime-local' : f.type === 'time' ? 'time' : f.type === 'url' ? 'url' : f.type === 'email' ? 'email' : 'text'}" ${f.type === 'currency' ? 'step="0.01"' : f.type === 'number' ? 'step="any"' : ''} value="${esc(value)}">`;
     };
     const transitions =
       row && can.update
@@ -440,6 +456,11 @@ export function mountRuntime(root, definition, base) {
           dialog.querySelector(`[data-field-wrapper="${f.id}"]`).hidden
         )
           continue;
+        if (f.type === 'multiselect') {
+          const chosen = form.getAll(f.id);
+          values[f.id] = chosen.length ? chosen : null;
+          continue;
+        }
         const value = form.get(f.id);
         values[f.id] =
           value === '' || value === null
@@ -497,6 +518,11 @@ export function mountRuntime(root, definition, base) {
     const inputValues = () =>
       Object.fromEntries(
         m.fields.map((f) => {
+          if (f.type === 'multiselect')
+            return [
+              f.id,
+              [...dialog.querySelectorAll(`[name="${f.id}"]:checked`)].map((el) => el.value),
+            ];
           const el = dialog.querySelector(`[name="${f.id}"]`),
             value = el?.value;
           return [
@@ -515,11 +541,12 @@ export function mountRuntime(root, definition, base) {
       const values = inputValues();
       for (const f of m.fields) {
         const wrapper = dialog.querySelector(`[data-field-wrapper="${f.id}"]`),
-          el = wrapper.querySelector('input,select,textarea'),
           shown = !f.showWhen || conditionMatches(f.showWhen, values[f.showWhen.field]);
         wrapper.hidden = !shown;
-        el.disabled = !shown || el.dataset.baseDisabled === 'true';
-        el.required = shown && el.dataset.baseRequired === 'true';
+        for (const el of wrapper.querySelectorAll('input,select,textarea')) {
+          el.disabled = !shown || el.dataset.baseDisabled === 'true';
+          el.required = shown && el.dataset.baseRequired === 'true';
+        }
       }
     };
     dialog.querySelector('form').addEventListener('input', visibility);

@@ -8,6 +8,10 @@ export type FieldType =
   | 'boolean'
   | 'date'
   | 'select'
+  | 'multiselect'
+  | 'datetime'
+  | 'time'
+  | 'url'
   | 'relation';
 export type Operand = { field: string } | { value: string | number | boolean | null };
 export type Formula = {
