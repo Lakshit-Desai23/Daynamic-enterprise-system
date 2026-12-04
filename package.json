@@ -20,7 +20,8 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
     "check": "npm run format:check && npm run typecheck && npm test && npm run test:separate",
     "split-tenants": "node scripts/split-tenants.ts",
-    "test:separate": "node scripts/test-separate.ts"
+    "test:separate": "node scripts/test-separate.ts",
+    "seed-demo": "node scripts/seed-demo.ts"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
