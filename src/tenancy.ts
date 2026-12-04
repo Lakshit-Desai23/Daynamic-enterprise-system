@@ -1,0 +1,170 @@
+import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { assert } from './errors.ts';
+
+export const tenantIdPattern = /^[\w-]{1,100}$/;
+
+/** File name for a tenant database. Lowercase ID plus a hash of the exact ID, so IDs that differ
+ * only in letter case never share a file on case-insensitive file systems. */
+export function tenantFileName(app: string): string {
+  assert(typeof app === 'string' && tenantIdPattern.test(app), 'Invalid application ID.');
+  const digest = createHash('sha256').update(app).digest('hex').slice(0, 12);
+  return `${app.toLowerCase()}-${digest}.sqlite`;
+}
+
+export type RouterOptions = {
+  /** Path of the control database, or ':memory:'. */
+  control: string;
+  /** Directory for tenant files. null keeps every tenant in memory (tests). */
+  tenantDirectory: string | null;
+  controlSchema: string;
+  tenantSchema: string;
+  /** Most tenant connections kept open; idle ones are closed first. Default 200. */
+  maxOpen?: number;
+};
+
+const pragmas = 'PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;';
+
+/**
+ * Owns the control connection and one connection per tenant. A connection joins the current
+ * transaction the first time it is requested inside `transaction()`. See docs/TENANCY.md.
+ */
+export class DatabaseRouter {
+  readonly control: DatabaseSync;
+  private readonly options: RouterOptions;
+  private readonly tenants = new Map<string, DatabaseSync>();
+  /** Connection → transaction depth at which it joined (1 = outermost). */
+  private readonly enlisted = new Map<DatabaseSync, number>();
+  private readonly names: string[] = [];
+  private counter = 0;
+
+  constructor(options: RouterOptions) {
+    this.options = options;
+    if (options.tenantDirectory) mkdirSync(options.tenantDirectory, { recursive: true });
+    this.control = new DatabaseSync(options.control);
+    this.control.exec(pragmas + options.controlSchema);
+  }
+
+  get depth() {
+    return this.names.length;
+  }
+
+  /** The control database, joined to the current transaction if one is open. */
+  controlDb(): DatabaseSync {
+    return this.join(this.control);
+  }
+
+  /** The database of one tenant, opened and initialised on first use. */
+  tenant(app: string): DatabaseSync {
+    let db = this.tenants.get(app);
+    if (db) {
+      // Refresh recency for eviction.
+      this.tenants.delete(app);
+      this.tenants.set(app, db);
+    } else {
+      const file = tenantFileName(app);
+      this.evictIdle();
+      db = new DatabaseSync(
+        this.options.tenantDirectory ? join(this.options.tenantDirectory, file) : ':memory:',
+      );
+      db.exec(pragmas + this.options.tenantSchema);
+      this.tenants.set(app, db);
+    }
+    return this.join(db);
+  }
+
+  /** Tenants with an open connection (not the full registry). */
+  openTenants(): string[] {
+    return [...this.tenants.keys()];
+  }
+
+  transaction<T>(fn: () => T): T {
+    const name = 'tx_' + ++this.counter;
+    for (const db of this.enlisted.keys()) db.exec('SAVEPOINT ' + name);
+    this.names.push(name);
+    let result: T;
+    try {
+      result = fn();
+    } catch (error) {
+      this.finish(false);
+      throw error;
+    }
+    this.finish(true);
+    return result;
+  }
+
+  close() {
+    assert(this.depth === 0, 'Cannot close databases inside a transaction.');
+    for (const db of this.tenants.values()) db.close();
+    this.tenants.clear();
+    this.control.close();
+  }
+
+  private join(db: DatabaseSync): DatabaseSync {
+    if (this.depth > 0 && !this.enlisted.has(db)) {
+      db.exec('BEGIN IMMEDIATE');
+      this.enlisted.set(db, this.depth);
+    }
+    return db;
+  }
+
+  /** Ends the innermost level. Always pops the level, even when SQLite reports an error. */
+  private finish(success: boolean) {
+    const level = this.depth,
+      name = this.names[level - 1];
+    try {
+      if (level === 1) return success ? this.commitAll() : this.rollbackAll();
+      for (const [db, joined] of [...this.enlisted]) {
+        if (joined < level) {
+          if (!success) db.exec('ROLLBACK TO SAVEPOINT ' + name);
+          db.exec('RELEASE SAVEPOINT ' + name);
+        } else if (success) {
+          this.enlisted.set(db, level - 1);
+        } else {
+          db.exec('ROLLBACK');
+          this.enlisted.delete(db);
+        }
+      }
+    } finally {
+      this.names.pop();
+    }
+  }
+
+  private commitAll() {
+    const order = [...this.enlisted.keys()].sort(
+      (a, b) => Number(a === this.control) - Number(b === this.control),
+    );
+    try {
+      for (const db of order) {
+        db.exec('COMMIT');
+        this.enlisted.delete(db);
+      }
+    } catch (error) {
+      this.rollbackAll();
+      throw error;
+    }
+  }
+
+  private rollbackAll() {
+    for (const db of this.enlisted.keys()) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // Already ended by SQLite (for example after a constraint abort); nothing left to undo.
+      }
+    }
+    this.enlisted.clear();
+  }
+
+  private evictIdle() {
+    const limit = this.options.maxOpen ?? 200;
+    for (const [app, db] of this.tenants) {
+      if (this.tenants.size < limit) break;
+      if (this.enlisted.has(db)) continue;
+      db.close();
+      this.tenants.delete(app);
+    }
+  }
+}
