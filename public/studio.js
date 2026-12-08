@@ -499,7 +499,19 @@ function pageBuild() {
     )}</div></section><aside><div class="build-summary"><span class="summary-icon">${icon('box', 29)}</span><div class="eyebrow">BUILD SUMMARY</div><h2>${esc(d.name)}</h2><p>Definition revision ${d.revision}</p><div class="summary-line"><span>Models included</span><strong>${plan?.models.length || 0}</strong></div><div class="summary-line"><span>Active workflows</span><strong>${plan?.workflows.length || 0}</strong></div><div class="summary-line"><span>Field validators</span><strong>${plan?.fieldTypes.length || 0}</strong></div><div class="summary-line"><span>Related dependencies</span><strong>${plan?.dependencies.length || 0}</strong></div>${plan?.dependencies.length ? `<div class="dependency-note">Automatically included: ${plan.dependencies.map((id) => esc(modelName(id))).join(', ')}. Related models are needed to preserve data integrity.</div>` : ''}<div class="summary-separator"></div><small class="manifest-label">INCLUDED FIELD TYPES</small><div class="type-pills">${plan?.fieldTypes.map((t) => badge(t)).join('') || '<span>Select a model to see the build plan.</span>'}</div><button class="primary export-button" data-action="export" ${!plan ? 'disabled' : ''}>${icon('download', 18)}Generate & download ZIP</button><small class="summary-bottom">No installation or paid API needed.<br>Extract → npm start → open localhost:4318</small></div><div class="delivery-note"><strong>Local prototype export</strong><p>Exports include source and a build manifest, with an empty database. Authentication, production hosting, and schema migrations remain deployment work.</p></div></aside></div>`;
 }
 function pageActivity() {
-  return `${header('APPLICATION / HISTORY', 'Every meaningful change, recorded.', 'The latest 100 events for this client workspace.', `<button class="button" data-action="refresh-activity">${icon('activity', 16)}Refresh</button>`)}<section class="panel activity-panel">${activity.map((a) => `<div class="activity-row"><span class="activity-symbol">${icon(a.event.startsWith('workflow') ? 'flow' : a.event.startsWith('build') ? 'box' : a.event.startsWith('record') ? 'database' : 'settings', 18)}</span><div><strong>${esc(a.event.replaceAll('.', ' / ').replaceAll('_', ' '))}</strong><small>${esc(a.actor)}${a.model ? ' · ' + esc(modelName(a.model)) : ''}${a.detail.revision ? ' · revision ' + a.detail.revision : ''}${a.detail.from ? ' · ' + esc(a.detail.from) + ' → ' + esc(a.detail.to) : ''}</small></div><time>${esc(new Date(a.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}</time></div>`).join('') || '<p class="muted">Your application history will appear here.</p>'}</section>`;
+  return `${header('APPLICATION / HISTORY', 'Every meaningful change, recorded.', 'The latest 100 events for this client workspace.', `<button class="button" data-action="refresh-activity">${icon('activity', 16)}Refresh</button>`)}<section class="panel retention-panel"><label>Keep the activity log of all workspaces for<select data-retention aria-describedby="retention-help">${[
+    [0, 'Always (never remove)'],
+    [90, '90 days'],
+    [180, '6 months'],
+    [365, '1 year'],
+    [730, '2 years'],
+    [1825, '5 years'],
+    [2555, '7 years'],
+  ]
+    .map(([v, n]) => `<option value="${v}">${n}</option>`)
+    .join(
+      '',
+    )}</select></label><small id="retention-help">Older entries are removed once an hour. Check how long your client must keep records (tax, labour or contract rules) before shortening this.</small></section><section class="panel activity-panel">${activity.map((a) => `<div class="activity-row"><span class="activity-symbol">${icon(a.event.startsWith('workflow') ? 'flow' : a.event.startsWith('build') ? 'box' : a.event.startsWith('record') ? 'database' : 'settings', 18)}</span><div><strong>${esc(a.event.replaceAll('.', ' / ').replaceAll('_', ' '))}</strong><small>${esc(a.actor)}${a.model ? ' · ' + esc(modelName(a.model)) : ''}${a.detail.revision ? ' · revision ' + a.detail.revision : ''}${a.detail.from ? ' · ' + esc(a.detail.from) + ' → ' + esc(a.detail.to) : ''}</small></div><time>${esc(new Date(a.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}</time></div>`).join('') || '<p class="muted">Your application history will appear here.</p>'}</section>`;
 }
 function render() {
   cleanup?.();
@@ -687,6 +699,24 @@ function render() {
       (b) =>
         (b.onclick = () => fieldAccessDialog(b.dataset.fieldAccess, b.dataset.fieldAccessModel)),
     );
+  if ($('[data-retention]')) {
+    const select = $('[data-retention]');
+    request('/api/audit-retention')
+      .then((r) => (select.value = String(r.days)))
+      .catch((e) => toast(e.message, true));
+    select.onchange = safe(async () => {
+      const r = await request('/api/audit-retention', {
+        method: 'PUT',
+        body: JSON.stringify({ days: Number(select.value) }),
+      });
+      toast(
+        r.days
+          ? `Activity is kept for ${select.selectedOptions[0].text}. ${r.removed} older entries removed.`
+          : 'Activity is kept forever.',
+      );
+      activity = await request(`/api/apps/${d.id}/activity`);
+    });
+  }
   if (tab === 'roles') {
     const section = document.createElement('section');
     section.className = 'panel members-panel';

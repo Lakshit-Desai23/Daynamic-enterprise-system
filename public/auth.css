@@ -257,3 +257,40 @@
   background: var(--auth-brand, #176b52);
   border-color: var(--auth-brand, #176b52);
 }
+
+.mfa-dialog {
+  max-width: 520px;
+}
+.mfa-steps {
+  padding-left: 18px;
+  display: grid;
+  gap: 12px;
+}
+.mfa-qr {
+  margin: 10px 0 6px;
+}
+.mfa-qr svg {
+  display: block;
+  border: 1px solid #dfe8e1;
+  border-radius: 8px;
+}
+.mfa-steps code,
+.recovery-codes code {
+  font:
+    600 13px ui-monospace,
+    Consolas,
+    monospace;
+  letter-spacing: 0.04em;
+}
+.recovery-codes {
+  columns: 2;
+  padding-left: 22px;
+}
+.auth-shell [data-code-field][hidden] {
+  display: none;
+}
+
+.auth-shell .auth-error.auth-info {
+  background: #eef5f0;
+  color: #36523f;
+}

@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Store } from './store.ts';
 import { assert } from './errors.ts';
 import { body, json } from './http.ts';
+import { newSecret, otpauthUri, recoveryCodes, recoveryHash, verifyTotp } from './mfa.ts';
 export type Principal = {
   role: string;
   userId: string;
@@ -59,16 +60,20 @@ export class Auth {
   store: Store;
   studio: boolean;
   cookieName: string;
+  /** The name an authenticator app shows for this account. */
+  issuer: string;
   constructor(store: Store, studio = true) {
     this.store = store;
     this.studio = studio;
+    this.issuer = studio ? 'Forma Studio' : store.apps()[0]?.name || 'Forma app';
     this.cookieName = studio
       ? 'forma_studio_session'
       : 'forma_app_' + hash(store.apps()[0]?.id || 'client').slice(0, 16);
     store.addControlSchema(`CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL, studio_admin INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1);
       CREATE TABLE IF NOT EXISTS memberships (app TEXT NOT NULL REFERENCES ${store.registryTable}(id), user TEXT NOT NULL REFERENCES users(id), role TEXT NOT NULL, PRIMARY KEY(app,user));
       CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), csrf TEXT NOT NULL, expires INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS login_attempts (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, reset INTEGER NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS login_attempts (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, reset INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS user_mfa (user TEXT PRIMARY KEY REFERENCES users(id), secret TEXT, pending TEXT, enabled_at TEXT, last_step INTEGER NOT NULL DEFAULT 0, recovery TEXT NOT NULL DEFAULT '[]');`);
     this.migrateMemberships();
   }
   /** Adds the branch column to memberships created before branch access existed. */
@@ -208,6 +213,7 @@ export class Auth {
         studioAdmin: identity.studioAdmin,
         canPreview: this.studio && identity.studioAdmin,
         memberships: identity.memberships,
+        mfa: !!this.mfaRow(identity.id)?.enabled_at,
       },
       csrf: identity.csrf,
     };
@@ -302,6 +308,19 @@ export class Auth {
       const fallback = 'scrypt$32768$8$3$00000000000000000000000000000000$' + '00'.repeat(64);
       const valid = await verifyPassword(data.password, (user?.password as string) || fallback);
       assert(user && user.enabled && valid, 'Email or password is incorrect.', 401);
+      // With two-step sign-in, the password alone only asks for the code; failed codes count as
+      // failed attempts toward the same limit.
+      if (this.mfaRow(user.id as string)?.enabled_at) {
+        if (data.code === undefined || data.code === null || data.code === '') {
+          json(res, { mfaRequired: true });
+          return true;
+        }
+        assert(
+          this.secondFactor(user.id as string, data.code),
+          'That code is not correct. Check the time on your phone, or use a recovery code.',
+          401,
+        );
+      }
       this.store.control().prepare('DELETE FROM login_attempts WHERE key=?').run(key);
       this.startSession(user.id as string, res);
       json(res, { ok: true });
@@ -315,6 +334,67 @@ export class Auth {
         `${this.cookieName}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`,
       );
       json(res, { ok: true });
+      return true;
+    }
+    if (path.startsWith('/api/auth/mfa/')) {
+      const data = await body(req),
+        action = path.slice('/api/auth/mfa/'.length),
+        user = this.store
+          .control()
+          .prepare('SELECT password FROM users WHERE id=?')
+          .get(identity.id)!,
+        row = this.mfaRow(identity.id);
+      const checkPassword = async () =>
+        assert(
+          await verifyPassword(data.password, user.password as string),
+          'Your password is incorrect.',
+          403,
+        );
+      if (action === 'setup') {
+        assert(!row?.enabled_at, 'Two-step sign-in is already on.', 409);
+        const secret = newSecret();
+        this.store
+          .control()
+          .prepare(
+            'INSERT INTO user_mfa (user,pending) VALUES (?,?) ON CONFLICT(user) DO UPDATE SET pending=excluded.pending',
+          )
+          .run(identity.id, secret);
+        json(res, { secret, uri: otpauthUri(secret, identity.email, this.issuer) });
+        return true;
+      }
+      if (action === 'enable') {
+        await checkPassword();
+        assert(row?.pending && !row.enabled_at, 'Start the setup again.', 409);
+        const step = verifyTotp(String(row.pending), data.code);
+        assert(step !== null, 'That code is not correct. Check the time on your phone.', 400);
+        const recovery = recoveryCodes();
+        this.store
+          .control()
+          .prepare(
+            'UPDATE user_mfa SET secret=pending,pending=NULL,enabled_at=?,last_step=?,recovery=? WHERE user=?',
+          )
+          .run(new Date().toISOString(), step, JSON.stringify(recovery.hashes), identity.id);
+        this.note(identity.id, 'mfa.enabled');
+        json(res, { recoveryCodes: recovery.codes });
+        return true;
+      }
+      assert(row?.enabled_at, 'Two-step sign-in is off.', 409);
+      await checkPassword();
+      assert(this.secondFactor(identity.id, data.code), 'That code is not correct.', 400);
+      if (action === 'disable') {
+        this.store.control().prepare('DELETE FROM user_mfa WHERE user=?').run(identity.id);
+        this.note(identity.id, 'mfa.disabled');
+        json(res, { ok: true });
+        return true;
+      }
+      assert(action === 'recovery', 'Endpoint not found.', 404);
+      const recovery = recoveryCodes();
+      this.store
+        .control()
+        .prepare('UPDATE user_mfa SET recovery=? WHERE user=?')
+        .run(JSON.stringify(recovery.hashes), identity.id);
+      this.note(identity.id, 'mfa.recovery_codes_renewed');
+      json(res, { recoveryCodes: recovery.codes });
       return true;
     }
     if (path === '/api/auth/password') {
@@ -344,6 +424,48 @@ export class Auth {
       return true;
     }
     assert(false, 'Endpoint not found.', 404);
+  }
+  mfaRow(user: string) {
+    return this.store.control().prepare('SELECT * FROM user_mfa WHERE user=?').get(user) as
+      | {
+          secret: string | null;
+          pending: string | null;
+          enabled_at: string | null;
+          last_step: number;
+          recovery: string;
+        }
+      | undefined;
+  }
+  /** Checks an authenticator code (never the same one twice) or uses up a recovery code. */
+  secondFactor(user: string, code: unknown) {
+    const row = this.mfaRow(user);
+    if (!row?.secret || typeof code !== 'string') return false;
+    const step = verifyTotp(row.secret, code, Date.now(), Number(row.last_step));
+    if (step !== null) {
+      this.store.control().prepare('UPDATE user_mfa SET last_step=? WHERE user=?').run(step, user);
+      return true;
+    }
+    const hashes: string[] = JSON.parse(row.recovery),
+      used = recoveryHash(code);
+    if (
+      !/^[A-Za-z2-7]{4}-?[A-Za-z2-7]{4}-?[A-Za-z2-7]{4}$/.test(code.trim()) ||
+      !hashes.includes(used)
+    )
+      return false;
+    this.store
+      .control()
+      .prepare('UPDATE user_mfa SET recovery=? WHERE user=?')
+      .run(JSON.stringify(hashes.filter((h) => h !== used)), user);
+    this.note(user, 'mfa.recovery_code_used');
+    return true;
+  }
+  /** Account events go to the studio activity log when there is one. */
+  private note(user: string, event: string) {
+    try {
+      this.store.audit('system', user, event, null, null, {});
+    } catch {
+      // An exported app keeps no studio-level log.
+    }
   }
   members(app: string) {
     return this.store

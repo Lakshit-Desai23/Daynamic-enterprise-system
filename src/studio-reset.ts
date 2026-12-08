@@ -11,6 +11,11 @@ import { assert } from './errors.ts';
 // Children precede their parents so foreign-key enforcement stays enabled throughout reset.
 const resetTables = [
   'attachments',
+  'webhook_deliveries',
+  'webhooks',
+  'api_keys',
+  'email_outbox',
+  'studio_settings',
   'workflow_votes',
   'record_origins',
   'memberships',
@@ -70,7 +75,7 @@ export async function resetStudioData(directory: string, keepUser?: string) {
           `Application database for ${id} failed its integrity check.`,
         );
       }
-    const known = new Set<string>(['users', 'meta', ...resetTables]);
+    const known = new Set<string>(['users', 'user_mfa', 'meta', ...resetTables]);
     assert(
       names.every((name) => known.has(name)),
       'Unknown database tables exist. Review them before resetting.',
@@ -114,6 +119,9 @@ export async function resetStudioData(directory: string, keepUser?: string) {
     db.exec('BEGIN IMMEDIATE');
     try {
       for (const table of resetTables) if (names.includes(table)) db.exec(`DELETE FROM "${table}"`);
+      // The kept owner keeps two-step sign-in; everyone else's goes with their account.
+      if (names.includes('user_mfa'))
+        db.prepare('DELETE FROM user_mfa WHERE user != ?').run(owner.id);
       db.prepare('DELETE FROM users WHERE id != ?').run(owner.id);
       assert(
         db.prepare('PRAGMA foreign_key_check').all().length === 0,

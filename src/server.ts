@@ -31,6 +31,7 @@ import { automationApi } from './automation-api.ts';
 import { acquireRuntimeLock } from './runtime-lock.ts';
 import { previewPackInstall } from './business-packs.ts';
 import { AutoBackup } from './auto-backup.ts';
+import { AuditRetention } from './audit-retention.ts';
 import { ApiKeys, Webhooks, apiManagement, publicApi, setupPublicApi } from './public-api.ts';
 
 const directory = resolve(
@@ -67,6 +68,8 @@ const autoBackup = new AutoBackup(
   Math.min(365, Math.max(1, Number(process.env.FORMA_BACKUP_KEEP) || 14)),
 );
 if (process.env.FORMA_AUTO_BACKUP !== 'off') autoBackup.start();
+const retention = new AuditRetention(store);
+retention.start();
 const server = createServer(async (req, res) => {
   try {
     headers(res);
@@ -183,6 +186,15 @@ const server = createServer(async (req, res) => {
       if (req.method === 'POST') await autoBackup.run(identity.id);
       else assert(req.method === 'GET', 'Method not allowed.', 405);
       return json(res, await autoBackup.status());
+    }
+    if (path === '/api/audit-retention') {
+      assert(identity.studioAdmin, 'Owner access required.', 403);
+      if (req.method === 'PUT') {
+        const removed = retention.set(Number((await body(req)).days), identity.id);
+        return json(res, { days: retention.days, removed });
+      }
+      assert(req.method === 'GET', 'Method not allowed.', 405);
+      return json(res, { days: retention.days });
     }
     if (path === '/api/users') {
       assert(identity.studioAdmin, 'Owner access required.', 403);
@@ -429,6 +441,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const)
     server.close(async () => {
       await automations.stop();
       webhooks.stop();
+      retention.stop();
       await autoBackup.stop();
       store.close();
       await releaseLock();

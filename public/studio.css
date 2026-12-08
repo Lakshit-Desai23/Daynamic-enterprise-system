@@ -3405,3 +3405,28 @@ button svg {
 .api-panel .section-top > button {
   white-space: nowrap;
 }
+
+.retention-panel {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.retention-panel label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 600;
+  font-size: 13px;
+  color: #36523f;
+}
+.retention-panel select {
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid #cfddd3;
+  border-radius: 9px;
+  background: #fbfdfb;
+  font: inherit;
+}
+.retention-panel small {
+  color: #7b8a7f;
+}
