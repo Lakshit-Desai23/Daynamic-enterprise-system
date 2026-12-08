@@ -8,6 +8,7 @@ import { mountWorkspaceModules } from './workspace-modules.js';
 import { editRecordPolicies } from './record-policies.js';
 import { mountBusinessPacks } from './business-packs.js';
 import { mountAutomationStudio } from './automation-studio.js';
+import { mountApiStudio } from './api-studio.js';
 import { mountInbox, mountConnector } from './automation-runtime.js';
 import { mountCalculationEditor } from './calculations.js';
 import { ensureAuthenticated, currentUser, sessionControls, authFetch } from './auth.js';
@@ -82,6 +83,7 @@ const tabs = [
   ['reports', 'Reports', 'grid'],
   ['notifications', 'Notifications', 'activity'],
   ['integrations', 'Integrations', 'settings'],
+  ['api', 'API & webhooks', 'code'],
   ['build', 'Build & export', 'box'],
   ['versions', 'Versions & migrations', 'clock'],
   ['activity', 'Activity log', 'activity'],
@@ -541,6 +543,12 @@ function render() {
         'Let the process do the work.',
         'Event rules, schedules, ordered actions, and durable execution.',
       ) + '<section class="panel" id="automations-mount"></section>',
+    api: () =>
+      header(
+        'APPLICATION / API',
+        'Connect other software.',
+        'API keys, a reference for developers, and webhooks that send record changes as they happen.',
+      ) + '<section id="api-mount"></section>',
     integrations: () =>
       header(
         'APPLICATION / CONNECTIONS',
@@ -709,6 +717,8 @@ function render() {
     mountAutomationStudio($('#automations-mount'), d, `/api/apps/${d.id}`, save, render).catch(
       (e) => toast(e.message, true),
     );
+  if ($('#api-mount'))
+    mountApiStudio($('#api-mount'), d, `/api/apps/${d.id}`).catch((e) => toast(e.message, true));
   if ($('#connectors-mount'))
     mountConnector($('#connectors-mount'), `/api/apps/${d.id}`).catch((e) =>
       toast(e.message, true),

@@ -655,6 +655,7 @@ export class Store {
         .run(app, model, id);
       this.audit(app, actor, 'record.deleted', model, id, { revision: row.revision });
       refreshRollups(this, d, model, row, null, actor);
+      this.onEvent?.(app, model, row, 'deleted', actor);
     });
   }
 }

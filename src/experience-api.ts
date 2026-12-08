@@ -532,7 +532,8 @@ export async function experienceApi(
 export function installLocalTriggers(store: Store) {
   const previous = store.onEvent;
   store.onEvent = (app, model, row, event, actor) => {
-    if (typeof actor !== 'string' && actor.automation) {
+    // Record buttons never run on deletion: the record is gone.
+    if ((typeof actor !== 'string' && actor.automation) || event === 'deleted') {
       previous?.(app, model, row, event, actor);
       return;
     }

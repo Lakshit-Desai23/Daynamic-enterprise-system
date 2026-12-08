@@ -3267,3 +3267,141 @@ button svg {
   padding: 3px 6px !important;
   font-size: 12px;
 }
+
+.api-panel {
+  margin-bottom: 20px;
+}
+.api-panel h3 {
+  margin: 22px 0 8px;
+}
+.api-key-form {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+  margin: 14px 0;
+}
+.api-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.api-table th {
+  text-align: left;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #6f8176;
+  padding: 8px 10px;
+  border-bottom: 1px solid #e0e8e2;
+}
+.api-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid #eef2ef;
+  vertical-align: top;
+  word-break: break-word;
+}
+.api-table tr.revoked td {
+  color: #95a39a;
+}
+.new-key {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  margin-bottom: 14px;
+  border: 1px solid #e7c867;
+  background: #fff8e1;
+  border-radius: 10px;
+}
+.new-key div {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.new-key code {
+  font-size: 13px;
+  word-break: break-all;
+}
+.api-ref-tools {
+  display: flex;
+  gap: 10px;
+  align-items: end;
+}
+.api-model {
+  border: 1px solid #e0e8e2;
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin: 8px 0;
+}
+.api-model summary {
+  cursor: pointer;
+}
+.api-endpoints {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0;
+  display: grid;
+  gap: 6px;
+}
+.api-endpoints li {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+}
+.method {
+  font:
+    700 11px ui-monospace,
+    Consolas,
+    monospace;
+  text-align: center;
+  padding: 3px 0;
+  border-radius: 5px;
+  color: #fff;
+  background: #2f6f9f;
+}
+.method.post {
+  background: #1f7a4d;
+}
+.method.patch {
+  background: #a15c00;
+}
+.method.delete {
+  background: #b3362b;
+}
+.api-example {
+  background: #17211d;
+  color: #dce8e1;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  overflow-x: auto;
+}
+.badge.red {
+  background: #fbebeb;
+  color: #b3362b;
+}
+.api-key-form label,
+.api-ref-tools label {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #496252;
+}
+.api-panel :is(.api-key-form, .api-ref-tools) :is(input, select) {
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #cfddd3;
+  border-radius: 9px;
+  background: #fbfdfb;
+  font: inherit;
+  font-weight: 400;
+  color: #263e32;
+}
+.api-table td .text-button + .text-button {
+  margin-left: 12px;
+}
+.api-panel .section-top > button {
+  white-space: nowrap;
+}

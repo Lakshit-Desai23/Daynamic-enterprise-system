@@ -31,6 +31,7 @@ import { automationApi } from './automation-api.ts';
 import { acquireRuntimeLock } from './runtime-lock.ts';
 import { previewPackInstall } from './business-packs.ts';
 import { AutoBackup } from './auto-backup.ts';
+import { ApiKeys, Webhooks, apiManagement, publicApi, setupPublicApi } from './public-api.ts';
 
 const directory = resolve(
   process.env.FORMA_DATA_DIR || fileURLToPath(new URL('../data/', import.meta.url)),
@@ -53,6 +54,11 @@ const automations = new AutomationEngine(store, (app, action, values, key) =>
 );
 automations.start();
 installLocalTriggers(store);
+// Public REST API keys and outgoing webhooks; webhooks queue with record changes.
+setupPublicApi(store);
+const apiKeys = new ApiKeys(store),
+  webhooks = new Webhooks(store);
+webhooks.start();
 // One verified backup of the whole studio per day in data/backups/daily, newest 14 kept.
 // FORMA_AUTO_BACKUP=off turns it off; FORMA_BACKUP_KEEP changes how many are kept.
 const autoBackup = new AutoBackup(
@@ -71,6 +77,8 @@ const server = createServer(async (req, res) => {
       assert(req.method === 'GET', 'Method not allowed.', 405);
       return await asset(path, fileURLToPath(new URL('../public/', import.meta.url)), res);
     }
+    // API-key requests use a bearer key, never the browser session.
+    if (path.startsWith('/api/v1/')) return await publicApi(store, apiKeys, req, res, url);
     if (await auth.handle(path, req, res)) return;
     const identity = auth.require(req);
     if (path === '/api/requirements-plan') {
@@ -305,6 +313,10 @@ const server = createServer(async (req, res) => {
     if (resource === 'definition' && req.method === 'GET' && !model) return json(res, d);
     if (resource === 'members' && !model) return await membersApi(auth, identity, app, req, res);
     assert(identity.studioAdmin, 'Builder access requires a studio owner.', 403);
+    if (
+      await apiManagement(store, apiKeys, webhooks, d, identity.id, resource, model, req, res, url)
+    )
+      return;
     if (resource === 'pack-preview' && req.method === 'POST') {
       const data = await body(req);
       assert(
@@ -416,6 +428,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const)
   process.on(signal, () =>
     server.close(async () => {
       await automations.stop();
+      webhooks.stop();
       await autoBackup.stop();
       store.close();
       await releaseLock();
