@@ -626,3 +626,9 @@
   display: grid;
   gap: 6px;
 }
+.rt-thumb.rt-signature-image {
+  width: auto;
+  max-width: 240px;
+  object-fit: contain;
+  background: #fff;
+}

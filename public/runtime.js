@@ -79,13 +79,16 @@ export function mountRuntime(root, definition, base) {
     n.className = `rt-notice ${error ? 'error' : 'success'}`;
     n.hidden = false;
   }
+  // Fields with several controls are a labelled group, not a <label>: a click inside a label
+  // would activate its first button (for a signature pad, Clear drawing).
+  const grouped = (f) => f.type === 'multiselect' || f.type === 'signature';
   const fileUrl = (row, value, inline) =>
     `${base}/files/${row.model}/${row.id}?download=${encodeURIComponent(value)}${inline ? '&inline=1' : ''}`;
   function format(f, value, row) {
     if (value === null || value === undefined || value === '')
       return '<span class="rt-muted">—</span>';
     if ((f.type === 'image' || f.type === 'signature') && row)
-      return `<a href="${fileUrl(row, value)}"><img class="rt-thumb" alt="${esc(f.name)}" src="${fileUrl(row, value, true)}" loading="lazy"></a>`;
+      return `<a href="${fileUrl(row, value)}"><img class="rt-thumb${f.type === 'signature' ? ' rt-signature-image' : ''}" alt="${esc(f.name)}" src="${fileUrl(row, value, true)}" loading="lazy"></a>`;
     if (f.type === 'file' && row) return `<a href="${fileUrl(row, value)}">Download</a>`;
     if (f.type === 'boolean')
       return `<span class="rt-badge ${value ? 'positive' : ''}">${value ? 'Yes' : 'No'}</span>`;
@@ -412,7 +415,7 @@ export function mountRuntime(root, definition, base) {
       if (f.type === 'signature') {
         const current =
           value && row
-            ? `<img class="rt-thumb large" alt="Current ${esc(f.name)}" src="${fileUrl({ model: m.id, id: row.id }, value, true)}">`
+            ? `<img class="rt-thumb large rt-signature-image" alt="Current ${esc(f.name)}" src="${fileUrl({ model: m.id, id: row.id }, value, true)}">`
             : '';
         return `<div class="rt-file-field"><input type="hidden" name="${f.id}" value="${esc(value || '')}" data-base-disabled="${disabled}" data-base-required="false" ${disabled ? 'disabled' : ''}><span data-file-current="${f.id}">${current}</span>${
           disabled
@@ -444,7 +447,7 @@ export function mountRuntime(root, definition, base) {
       .map(
         (f) =>
           // A checkbox group cannot sit inside a <label>: a click on the field name would tick the first box.
-          `<${f.type === 'multiselect' ? `div role="group" class="rt-field-group" aria-labelledby="rt-group-${f.id}"` : 'label'} data-field-wrapper="${f.id}">${f.type === 'multiselect' ? `<span id="rt-group-${f.id}">${esc(f.name)}${f.required ? ' *' : ''}</span>` : esc(f.name) + (f.required ? ' *' : '')}${input(f)}${controlled.has(f.id) ? '<small>Managed by workflow</small>' : f.rollup ? '<small>Calculated from related records</small>' : f.formula ? '<small>Calculated on the server</small>' : ''}</${f.type === 'multiselect' ? 'div' : 'label'}>`,
+          `<${grouped(f) ? `div role="group" class="rt-field-group" aria-labelledby="rt-group-${f.id}"` : 'label'} data-field-wrapper="${f.id}">${grouped(f) ? `<span id="rt-group-${f.id}">${esc(f.name)}${f.required ? ' *' : ''}</span>` : esc(f.name) + (f.required ? ' *' : '')}${input(f)}${controlled.has(f.id) ? '<small>Managed by workflow</small>' : f.rollup ? '<small>Calculated from related records</small>' : f.formula ? '<small>Calculated on the server</small>' : ''}</${grouped(f) ? 'div' : 'label'}>`,
       )
       .join('')}</div>${
       row
@@ -597,7 +600,11 @@ export function mountRuntime(root, definition, base) {
       };
       canvas.onpointerdown = (e) => {
         drawing = true;
-        canvas.setPointerCapture(e.pointerId);
+        try {
+          canvas.setPointerCapture(e.pointerId);
+        } catch {
+          // Drawing still works without capture; strokes stop at the edge of the pad.
+        }
         pen.beginPath();
         pen.moveTo(...point(e));
         pen.lineTo(...point(e));
