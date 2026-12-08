@@ -19,8 +19,8 @@ const freshAction = (type, m, d) =>
           to: m.fields.some((f) => f.type === 'email')
             ? 'field:' + m.fields.find((f) => f.type === 'email').id
             : 'role:admin',
-          subject: m.name + ' update',
-          message: 'Hello,\n\nA ' + m.name.toLowerCase() + ' record was updated.',
+          subject: m.name + ': {{' + m.fields[0].id + '}}',
+          message: 'Hello,\n\nThis is about {{' + m.fields[0].id + '}} in ' + m.name + '.',
         }
       : type === 'whatsapp'
         ? {
