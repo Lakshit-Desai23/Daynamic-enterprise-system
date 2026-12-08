@@ -376,7 +376,7 @@ export async function experienceApi(
     d.models.find((m) => m.id === model)?.attachments ||
       d.models
         .find((m) => m.id === model)
-        ?.fields.some((f) => f.type === 'file' || f.type === 'image'),
+        ?.fields.some((f) => ['file', 'image', 'signature'].includes(f.type)),
     'Attachments are not enabled for this form.',
     404,
   );
@@ -433,7 +433,7 @@ export async function experienceApi(
       usedBy = d.models
         .find((m) => m.id === model)!
         .fields.find(
-          (f) => (f.type === 'file' || f.type === 'image') && row.values[f.id] === input.file,
+          (f) => ['file', 'image', 'signature'].includes(f.type) && row.values[f.id] === input.file,
         );
     assert(!usedBy, `This file is used in the ${usedBy?.name} field. Clear the field first.`, 409);
     store.transaction(() => {

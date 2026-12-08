@@ -89,6 +89,10 @@ function sampleValue(d, f, i = 0, k = 0) {
       return 'sample';
     case 'user':
       return 'Team member';
+    case 'location':
+      return '21.170240,72.831061';
+    case 'signature':
+      return 'sample';
     default:
       return i ? `${f.name} ${i + 1}` : f.name;
   }

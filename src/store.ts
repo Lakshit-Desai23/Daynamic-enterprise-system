@@ -371,7 +371,7 @@ export class Store {
         }
         assert(member, `${f.name} must be a member of this application.`);
       }
-      if (f.type === 'file' || f.type === 'image') {
+      if (f.type === 'file' || f.type === 'image' || f.type === 'signature') {
         let file: Record<string, unknown> | undefined;
         try {
           file = this.tenant(d.id)
@@ -385,6 +385,7 @@ export class Store {
           f.type === 'file' || String(file.mime).startsWith('image/'),
           `${f.name} must be a PNG, JPEG, GIF or WebP image.`,
         );
+        assert(f.type !== 'signature' || file.mime === 'image/png', `${f.name} must be a PNG.`);
       }
       if (typeof v === 'number') {
         assert(

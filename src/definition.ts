@@ -79,7 +79,7 @@ export function validateDefinition(input: unknown): Definition {
         `${f.name}: multi-select fields cannot be unique.`,
       );
       assert(
-        !['file', 'image'].includes(f.type) || (!f.required && !f.unique),
+        !['file', 'image', 'signature'].includes(f.type) || (!f.required && !f.unique),
         `${f.name}: a file is attached after the record is saved, so file fields cannot be required or unique. Use a workflow condition "is not empty" to require one before a step.`,
       );
       if (f.type === 'select' || f.type === 'multiselect')

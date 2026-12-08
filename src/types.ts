@@ -14,6 +14,8 @@ export type FieldType =
   | 'url'
   | 'file'
   | 'image'
+  | 'signature'
+  | 'location'
   | 'user'
   | 'relation';
 export type Operand = { field: string } | { value: string | number | boolean | null };

@@ -73,7 +73,7 @@ export function validateRecordPolicies(d: Definition) {
         );
         ids.add(rule.id);
         assert(
-          !['multiselect', 'file', 'image'].includes(left.type),
+          !['multiselect', 'file', 'image', 'signature'].includes(left.type),
           'Record rules cannot compare multi-select or file fields.',
         );
         if (rule.when) {

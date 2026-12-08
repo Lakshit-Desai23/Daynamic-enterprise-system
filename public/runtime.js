@@ -84,7 +84,7 @@ export function mountRuntime(root, definition, base) {
   function format(f, value, row) {
     if (value === null || value === undefined || value === '')
       return '<span class="rt-muted">—</span>';
-    if (f.type === 'image' && row)
+    if ((f.type === 'image' || f.type === 'signature') && row)
       return `<a href="${fileUrl(row, value)}"><img class="rt-thumb" alt="${esc(f.name)}" src="${fileUrl(row, value, true)}" loading="lazy"></a>`;
     if (f.type === 'file' && row) return `<a href="${fileUrl(row, value)}">Download</a>`;
     if (f.type === 'boolean')
@@ -108,6 +108,8 @@ export function mountRuntime(root, definition, base) {
     if (f.type === 'url' && /^https?:\/\//i.test(value))
       return `<a href="${esc(value)}" target="_blank" rel="noopener noreferrer">${esc(value)}</a>`;
     if (f.type === 'datetime') return esc(String(value).replace('T', ' '));
+    if (f.type === 'location' && /^-?[\d.]+,-?[\d.]+$/.test(value))
+      return `<a href="https://www.google.com/maps?q=${esc(value)}" target="_blank" rel="noopener noreferrer">${esc(value.replace(',', ', '))}</a>`;
     return esc(value);
   }
   function shell() {
@@ -407,6 +409,19 @@ export function mountRuntime(root, definition, base) {
             : `<input type="file" data-upload="${f.id}" data-base-disabled="false" data-base-required="false" ${f.type === 'image' ? 'accept="image/png,image/jpeg,image/gif,image/webp"' : ''}>${value ? `<button type="button" class="rt-link" data-clear-file="${f.id}">Remove file</button>` : ''}`
         }<small>Up to 500 KB${f.type === 'image' ? ' · PNG, JPEG, GIF or WebP' : ''}</small></div>`;
       }
+      if (f.type === 'signature') {
+        const current =
+          value && row
+            ? `<img class="rt-thumb large" alt="Current ${esc(f.name)}" src="${fileUrl({ model: m.id, id: row.id }, value, true)}">`
+            : '';
+        return `<div class="rt-file-field"><input type="hidden" name="${f.id}" value="${esc(value || '')}" data-base-disabled="${disabled}" data-base-required="false" ${disabled ? 'disabled' : ''}><span data-file-current="${f.id}">${current}</span>${
+          disabled
+            ? ''
+            : `<canvas class="rt-signature" data-signature="${f.id}" width="480" height="160" role="img" aria-label="Signature pad for ${esc(f.name)}. Draw with a mouse, pen or finger."></canvas><span class="rt-signature-actions"><button type="button" class="rt-link" data-signature-clear="${f.id}">Clear drawing</button>${value ? `<button type="button" class="rt-link" data-clear-file="${f.id}">Remove signature</button>` : ''}</span>`
+        }<small>${value ? 'Draw a new signature to replace the current one.' : 'Sign inside the box.'}</small></div>`;
+      }
+      if (f.type === 'location')
+        return `<div class="rt-location"><input ${attrs} type="text" inputmode="decimal" placeholder="21.170240,72.831061" value="${esc(value)}">${disabled ? '' : `<button type="button" class="rt-link" data-locate="${f.id}">Use my location</button>`}<small data-locate-status="${f.id}" role="status">Latitude,longitude</small></div>`;
       if (f.type === 'textarea') return `<textarea ${attrs} rows="3">${esc(value)}</textarea>`;
       return `<input ${attrs} type="${['number', 'currency'].includes(f.type) ? 'number' : f.type === 'date' ? 'date' : f.type === 'datetime' ? 'datetime-local' : f.type === 'time' ? 'time' : f.type === 'url' ? 'url' : f.type === 'email' ? 'email' : 'text'}" ${f.type === 'currency' ? 'step="0.01"' : f.type === 'number' ? 'step="any"' : ''} value="${esc(value)}">`;
     };
@@ -509,17 +524,30 @@ export function mountRuntime(root, definition, base) {
               ? Number(value)
               : f.type === 'boolean'
                 ? value === 'true'
-                : value;
+                : f.type === 'location'
+                  ? value.replace(/\s+/g, '')
+                  : value;
       }
-      const uploads = [...dialog.querySelectorAll('[data-upload]')].filter(
-        (input) =>
-          input.files[0] &&
-          !dialog.querySelector(`[data-field-wrapper="${input.dataset.upload}"]`).hidden,
+      const shown = (id) => !dialog.querySelector(`[data-field-wrapper="${id}"]`).hidden;
+      const uploads = [...dialog.querySelectorAll('[data-upload]')]
+        .filter((input) => input.files[0] && shown(input.dataset.upload))
+        .map((input) => ({ field: input.dataset.upload, file: input.files[0] }));
+      const signatures = [...dialog.querySelectorAll('[data-signature]')].filter(
+        (canvas) => canvas.dataset.drawn === 'true' && shown(canvas.dataset.signature),
       );
       run(async () => {
-        for (const input of uploads)
-          if (input.files[0].size > 500000)
-            throw new Error(`${input.files[0].name}: the maximum file size is 500 KB.`);
+        // A drawn signature uploads as a PNG file, exactly like a chosen image.
+        for (const canvas of signatures) {
+          const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+          uploads.push({
+            field: canvas.dataset.signature,
+            file: new File([blob], `${canvas.dataset.signature}-signature.png`, {
+              type: 'image/png',
+            }),
+          });
+        }
+        for (const { file } of uploads)
+          if (file.size > 500000) throw new Error(`${file.name}: the maximum file size is 500 KB.`);
         let saved = await request(
           endpoint(m.id) + (row ? '/' + row.id : ''),
           {
@@ -531,20 +559,19 @@ export function mountRuntime(root, definition, base) {
         if (!uploads.length) return saved;
         // Files attach to the saved record, then the fields point at them in one more update.
         const changes = {};
-        for (const input of uploads) {
-          const file = input.files[0],
-            content = await new Promise((resolve, reject) => {
-              const reader = new FileReader();
-              reader.onload = () => resolve(String(reader.result).split(',')[1]);
-              reader.onerror = () => reject(new Error(`${file.name} could not be read.`));
-              reader.readAsDataURL(file);
-            });
+        for (const { field, file } of uploads) {
+          const content = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result).split(',')[1]);
+            reader.onerror = () => reject(new Error(`${file.name} could not be read.`));
+            reader.readAsDataURL(file);
+          });
           const uploaded = await request(
             `${base}/files/${m.id}/${saved.id}`,
             { method: 'POST', body: JSON.stringify({ name: file.name, content }) },
             role,
           );
-          changes[input.dataset.upload] = uploaded.id;
+          changes[field] = uploaded.id;
         }
         saved = await request(
           `${endpoint(m.id)}/${saved.id}`,
@@ -554,6 +581,70 @@ export function mountRuntime(root, definition, base) {
         return saved;
       });
     };
+    dialog.querySelectorAll('[data-signature]').forEach((canvas) => {
+      const pen = canvas.getContext('2d');
+      pen.lineWidth = 3;
+      pen.lineCap = 'round';
+      pen.lineJoin = 'round';
+      pen.strokeStyle = '#1d2b24';
+      let drawing = false;
+      const point = (e) => {
+        const box = canvas.getBoundingClientRect();
+        return [
+          ((e.clientX - box.left) * canvas.width) / box.width,
+          ((e.clientY - box.top) * canvas.height) / box.height,
+        ];
+      };
+      canvas.onpointerdown = (e) => {
+        drawing = true;
+        canvas.setPointerCapture(e.pointerId);
+        pen.beginPath();
+        pen.moveTo(...point(e));
+        pen.lineTo(...point(e));
+        pen.stroke();
+        canvas.dataset.drawn = 'true';
+      };
+      canvas.onpointermove = (e) => {
+        if (!drawing) return;
+        pen.lineTo(...point(e));
+        pen.stroke();
+      };
+      canvas.onpointerup = canvas.onpointercancel = () => (drawing = false);
+    });
+    dialog.querySelectorAll('[data-signature-clear]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          const canvas = dialog.querySelector(`[data-signature="${b.dataset.signatureClear}"]`);
+          canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+          delete canvas.dataset.drawn;
+        }),
+    );
+    dialog.querySelectorAll('[data-locate]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          const input = dialog.querySelector(`[name="${b.dataset.locate}"]`),
+            status = dialog.querySelector(`[data-locate-status="${b.dataset.locate}"]`);
+          if (!navigator.geolocation) {
+            status.textContent = 'This browser cannot share its location. Type the coordinates.';
+            return;
+          }
+          status.textContent = 'Finding your location…';
+          navigator.geolocation.getCurrentPosition(
+            (p) => {
+              input.value = `${p.coords.latitude.toFixed(6)},${p.coords.longitude.toFixed(6)}`;
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+              status.textContent = `Found, accurate to about ${Math.round(p.coords.accuracy)} m.`;
+            },
+            (error) => {
+              status.textContent =
+                error.code === 1
+                  ? 'Location permission was denied. Type the coordinates instead.'
+                  : 'Location is not available here. Type the coordinates instead.';
+            },
+            { enableHighAccuracy: true, timeout: 15000 },
+          );
+        }),
+    );
     dialog.querySelectorAll('[data-clear-file]').forEach(
       (b) =>
         (b.onclick = () => {

@@ -27,6 +27,12 @@ export function formatValue(field, value, money) {
         (field.maximum === 100 && /rate|%/i.test(field.name) ? '%' : ''),
     );
   if (field.type === 'boolean') return value ? 'Yes' : 'No';
+  if (field.type === 'signature')
+    // The server embeds the signature as a PNG data URL; anything else prints as text only.
+    return /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(value)
+      ? `<img class="signature" alt="${esc(field.name)}" src="${value}">`
+      : 'Signed';
+  if (field.type === 'location') return esc(String(value).replace(',', ', '));
   if (field.type === 'file' || field.type === 'image') return 'Attached';
   if (field.type === 'multiselect') return esc(Array.isArray(value) ? value.join(', ') : value);
   if (field.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value))
@@ -75,6 +81,7 @@ th,td{padding:8px 10px;border-bottom:1px solid #dfe7e2;vertical-align:top}
 .totals td{border:0;padding:4px 10px}
 .totals tr:last-child td{border-top:2px solid ${accent};font-weight:700;font-size:14px;padding-top:8px}
 .terms{margin-top:22px;padding:12px 14px;background:#f6f8f7;border-radius:6px;white-space:pre-line;color:#3c4b43}
+.signature{display:block;max-width:60mm;max-height:22mm}
 footer{margin-top:26px;color:#8a978f;font-size:10.5px;display:flex;justify-content:space-between}
 </style></head><body><main class="doc">
 <header><div class="company"><strong>${esc(company)}</strong>${data.company.address ? `<div>${esc(data.company.address)}</div>` : ''}${data.company.email ? `<div>${esc(data.company.email)}</div>` : ''}</div>

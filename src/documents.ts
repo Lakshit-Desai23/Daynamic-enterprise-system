@@ -152,11 +152,33 @@ export function documentData(
     }
     return labels.get(key);
   };
+  // Signatures print as the stored PNG, embedded so the print window needs no further requests.
+  const signature = (source: Model, value: unknown) => {
+    if (typeof value !== 'string') return value;
+    let file: Record<string, unknown> | undefined;
+    try {
+      file = store
+        .tenant(d.id)
+        .prepare(
+          "SELECT content FROM attachments WHERE app=? AND model=? AND id=? AND mime='image/png'",
+        )
+        .get(d.id, source.id, value);
+    } catch {
+      // Apps without the attachments table print the signature as missing.
+    }
+    return file
+      ? 'data:image/png;base64,' + Buffer.from(file.content as Uint8Array).toString('base64')
+      : null;
+  };
   const shown = (source: Model, values: RecordRow['values']) =>
     Object.fromEntries(
       source.fields.map((f) => [
         f.id,
-        f.type === 'relation' ? label(f.relation!, values[f.id]) : values[f.id],
+        f.type === 'relation'
+          ? label(f.relation!, values[f.id])
+          : f.type === 'signature'
+            ? signature(source, values[f.id])
+            : values[f.id],
       ]),
     );
   let party: { model: string; title?: string; values: Record<string, unknown> } | null = null;

@@ -693,6 +693,8 @@ function fieldDialog(id) {
     'multiselect',
     'file',
     'image',
+    'signature',
+    'location',
     'user',
     'relation',
   ];
@@ -704,6 +706,8 @@ function fieldDialog(id) {
     multiselect: 'Multi-select (several options)',
     file: 'File (document upload)',
     image: 'Image (photo upload)',
+    signature: 'Signature (drawn on screen)',
+    location: 'GPS location (map point)',
     user: 'Team member (assigned person)',
   };
   const dialog = openDialog(
