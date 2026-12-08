@@ -126,6 +126,11 @@ export type Workflow = {
 export type AutomationAction =
   | { type: 'update'; field: string; value: string; source?: string }
   | { type: 'notify'; role: string; title: string; message: string }
+  /**
+   * An email to everyone with a role ("role:<id>") or to the address in an email field of the
+   * record ("field:<id>"). Recorded in the email outbox; no mail server is contacted yet.
+   */
+  | { type: 'email'; to: string; subject: string; message: string }
   | {
       type: 'whatsapp';
       phoneField: string;

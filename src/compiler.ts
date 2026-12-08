@@ -94,6 +94,9 @@ export async function compile(input: Definition, selected: string[]) {
     hasWhatsApp = !!p.definition.automations?.some((a) =>
       a.actions.some((step) => step.type === 'whatsapp'),
     ),
+    hasEmail = !!p.definition.automations?.some((a) =>
+      a.actions.some((action) => action.type === 'email'),
+    ),
     hasNotifications = !!p.definition.automations?.some((a) =>
       a.actions.some((step) => step.type === 'notify'),
     );
@@ -161,6 +164,7 @@ export async function compile(input: Definition, selected: string[]) {
         'mountJobs',
         'showRunDialog',
         ...(hasNotifications ? ['mountInbox'] : []),
+        ...(hasEmail ? ['mountEmailOutbox'] : []),
         ...(hasWhatsApp ? ['mountConnector'] : []),
       ];
     const parts = ui.split(/(?=export async function )/);
@@ -205,7 +209,7 @@ export async function compile(input: Definition, selected: string[]) {
     .replace(
       '// AUTOMATION_ROUTE',
       hasAutomations
-        ? 'const feature=path.match(/^\\/api\\/(jobs|automation-preview|automation-run|notifications|connectors)(?:\\/([\\w-]+))?$/);if(feature&&await automationApi(automations,auth,vault,identity,app,feature[1],feature[2],req,res))return;'
+        ? 'const feature=path.match(/^\\/api\\/(jobs|automation-preview|automation-run|notifications|connectors|email-outbox)(?:\\/([\\w-]+))?$/);if(feature&&await automationApi(automations,auth,vault,identity,app,feature[1],feature[2],req,res))return;'
         : '',
     )
     .replace('// AUTOMATION_STOP', hasAutomations ? 'await automations.stop();' : '');
@@ -225,10 +229,10 @@ export async function compile(input: Definition, selected: string[]) {
     `import { mountRuntime,request } from './runtime.js';\nimport { ensureAuthenticated,sessionControls,currentUser } from './auth.js';\nimport { mountMembers } from './members.js';\nawait ensureAuthenticated();\nsessionControls(document.body);\nconst definition=await request('/api/definition');\nmountRuntime(document.querySelector('#runtime'),definition,'/api');\nif(currentUser.memberships[definition.id]==='admin'){const section=document.createElement('section');section.style.padding='25px';document.body.append(section);await mountMembers(section,'/api',definition.roles); }\n`;
   if (hasAutomations) {
     files['public/client.js'] =
-      `import {mountJobs,showRunDialog${hasNotifications ? ',mountInbox' : ''}${hasWhatsApp ? ',mountConnector' : ''}} from './automation-runtime.js';\n` +
+      `import {mountJobs,showRunDialog${hasEmail ? ',mountEmailOutbox' : ''}${hasNotifications ? ',mountInbox' : ''}${hasWhatsApp ? ',mountConnector' : ''}} from './automation-runtime.js';\n` +
       files['public/client.js'];
     files['public/client.js'] +=
-      `const section=()=>{const element=document.createElement('section');element.style.margin='24px';document.body.append(element);return element;};\n${hasNotifications ? "await mountInbox(section(),'/api');" : ''}\nif(currentUser.memberships[definition.id]==='admin'){const jobs=section();await mountJobs(jobs,definition,'/api');${hasWhatsApp ? "await mountConnector(section(),'/api');" : ''}}\n`;
+      `const section=()=>{const element=document.createElement('section');element.style.margin='24px';document.body.append(element);return element;};\n${hasNotifications ? "await mountInbox(section(),'/api');" : ''}\nif(currentUser.memberships[definition.id]==='admin'){const jobs=section();await mountJobs(jobs,definition,'/api');${hasEmail ? "await mountEmailOutbox(section(),definition,'/api');" : ''}${hasWhatsApp ? "await mountConnector(section(),'/api');" : ''}}\n`;
   }
   files['public/client.js'] =
     `import {mountReports} from './reports.js';\n` +

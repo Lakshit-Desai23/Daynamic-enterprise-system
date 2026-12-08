@@ -460,3 +460,35 @@
     padding: 11px 8px;
   }
 }
+
+.outbox-panel .feature-heading h2 span {
+  font-size: 12px;
+  font-weight: 600;
+  color: #8a6d1f;
+  background: #fbf3dc;
+  border-radius: 99px;
+  padding: 2px 8px;
+  margin-left: 6px;
+}
+.outbox-item {
+  border-top: 1px solid #e5ece6;
+  padding: 10px 0;
+}
+.outbox-item summary {
+  cursor: pointer;
+  display: grid;
+  gap: 2px;
+}
+.outbox-item summary span,
+.outbox-item summary small {
+  color: #66786d;
+  font-size: 12px;
+}
+.outbox-item pre {
+  white-space: pre-wrap;
+  font: inherit;
+  background: #f6f8f7;
+  padding: 12px;
+  border-radius: 8px;
+  margin: 8px 0 0;
+}

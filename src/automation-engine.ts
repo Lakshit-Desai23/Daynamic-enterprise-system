@@ -46,7 +46,9 @@ export class AutomationEngine {
     store.addTenantSchema(`CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY,app TEXT NOT NULL,rule TEXT NOT NULL,record TEXT,kind TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,available INTEGER NOT NULL,lease INTEGER,owner TEXT,expected INTEGER,progress INTEGER NOT NULL DEFAULT 0,sending INTEGER NOT NULL DEFAULT 0,dedupe TEXT NOT NULL UNIQUE,payload TEXT NOT NULL,results TEXT NOT NULL DEFAULT '[]',error TEXT,created TEXT NOT NULL,updated TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS jobs_ready ON jobs(status,available);
       CREATE TABLE IF NOT EXISTS automation_schedules (app TEXT NOT NULL,rule TEXT NOT NULL,hash TEXT NOT NULL,next INTEGER NOT NULL,PRIMARY KEY(app,rule));
-      CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY,app TEXT NOT NULL,user TEXT NOT NULL,model TEXT NOT NULL,record TEXT,title TEXT NOT NULL,message TEXT NOT NULL,is_read INTEGER NOT NULL DEFAULT 0,job TEXT NOT NULL,step INTEGER NOT NULL,at TEXT NOT NULL,UNIQUE(job,step,user));`);
+      CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY,app TEXT NOT NULL,user TEXT NOT NULL,model TEXT NOT NULL,record TEXT,title TEXT NOT NULL,message TEXT NOT NULL,is_read INTEGER NOT NULL DEFAULT 0,job TEXT NOT NULL,step INTEGER NOT NULL,at TEXT NOT NULL,UNIQUE(job,step,user));
+      CREATE TABLE IF NOT EXISTS email_outbox (id TEXT PRIMARY KEY,app TEXT NOT NULL,model TEXT NOT NULL,record TEXT,to_address TEXT NOT NULL,to_name TEXT,subject TEXT NOT NULL,body TEXT NOT NULL,status TEXT NOT NULL,job TEXT NOT NULL,step INTEGER NOT NULL,at TEXT NOT NULL,UNIQUE(job,step,to_address));
+      CREATE INDEX IF NOT EXISTS email_outbox_recent ON email_outbox(app,at);`);
     store.onEvent = (app, model, row, event, actor) => {
       if (typeof actor !== 'string' && actor.automation) return;
       const d = store.definition(app);
@@ -148,6 +150,15 @@ export class AutomationEngine {
         values = this.updatedValues(d, rule, action, values);
         this.store.validate(d, this.store.model(d, rule.model), values, row.id);
         actions.push({ type: 'update', field: action.field, value: values[action.field] });
+      } else if (action.type === 'email') {
+        const shown = this.visibleTo(d, rule, action.to, { ...row, values });
+        actions.push({
+          type: 'email',
+          to: action.to,
+          addresses: this.recipients(app, d, rule, action.to, values).map((r) => r.address),
+          subject: render(action.subject, shown).slice(0, 200),
+          message: render(action.message, shown).slice(0, 5000),
+        });
       } else if (action.type === 'notify')
         actions.push({
           type: 'notify',
@@ -396,13 +407,55 @@ export class AutomationEngine {
                   user.id,
                   rule.model,
                   row.id,
-                  render(action.title, row.values).slice(0, 120),
-                  render(action.message, row.values).slice(0, 2000),
+                  render(
+                    action.title,
+                    this.visibleTo(definition, rule, 'role:' + action.role, row),
+                  ).slice(0, 120),
+                  render(
+                    action.message,
+                    this.visibleTo(definition, rule, 'role:' + action.role, row),
+                  ).slice(0, 2000),
                   job.id,
                   index,
                   new Date(this.now()).toISOString(),
                 );
             this.checkpoint(job, index, { type: 'notify', recipients: users.length }, row.revision);
+          });
+        } else if (action.type === 'email') {
+          // Recorded in the outbox in the same transaction as the step's checkpoint, so a retried
+          // job never records the same email twice.
+          this.store.transaction(() => {
+            const people = this.recipients(job.app, definition, rule, action.to, row.values),
+              shown = this.visibleTo(definition, rule, action.to, row),
+              subject = render(action.subject, shown)
+                .replace(/[\r\n]+/g, ' ')
+                .slice(0, 200),
+              message = render(action.message, shown).slice(0, 5000),
+              at = new Date(this.now()).toISOString();
+            for (const person of people)
+              this.store
+                .tenant(job.app)
+                .prepare('INSERT OR IGNORE INTO email_outbox VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+                .run(
+                  randomUUID(),
+                  job.app,
+                  rule.model,
+                  row.id,
+                  person.address,
+                  person.name,
+                  subject,
+                  message,
+                  'test',
+                  job.id,
+                  index,
+                  at,
+                );
+            this.checkpoint(
+              job,
+              index,
+              { type: 'email', recipients: people.length, mode: 'test' },
+              row.revision,
+            );
           });
         } else {
           assert(this.delivery, 'WhatsApp delivery is not configured.');
@@ -508,6 +561,58 @@ export class AutomationEngine {
       )
       .run(new Date(this.now()).toISOString(), app, id);
     assert(Number(result.changes) > 0, 'Only queued jobs can be cancelled.');
+  }
+  /**
+   * Email recipients: every enabled member with the role (studio owners count as admin), or the
+   * address in the record's email field. Addresses are lower-cased and listed once.
+   */
+  recipients(
+    app: string,
+    d: Definition,
+    rule: Automation,
+    to: string,
+    values: Record<string, unknown>,
+  ): { address: string; name: string | null }[] {
+    const [kind, target] = to.split(':');
+    if (kind === 'field') {
+      const address = values[target];
+      return typeof address === 'string' && validators.email(address)
+        ? [{ address: address.trim().toLowerCase(), name: null }]
+        : [];
+    }
+    const role = d.roles.find((r) => r.id === target);
+    assert(
+      role?.permissions.some((p) => p.model === rule.model && p.read),
+      'Recipient role no longer has model read access.',
+    );
+    return this.store
+      .control()
+      .prepare(
+        "SELECT DISTINCT lower(u.email) AS address,u.name FROM users u LEFT JOIN memberships m ON m.user=u.id AND m.app=? WHERE u.enabled=1 AND (m.role=? OR (u.studio_admin=1 AND ?='admin')) ORDER BY address",
+      )
+      .all(app, target, target)
+      .map((r) => ({ address: String(r.address), name: (r.name as string) ?? null }));
+  }
+  /** Record values a message may show: the recipient role's view, or the rule's own role. */
+  visibleTo(d: Definition, rule: Automation, to: string, row: RecordRow) {
+    const [kind, target] = to.split(':');
+    return this.store.redact(
+      d,
+      rule.model,
+      {
+        role: kind === 'role' ? target : rule.runAs,
+        userId: 'automation-recipient',
+      },
+      row,
+    ).values;
+  }
+  outbox(app: string) {
+    return this.store
+      .tenant(app)
+      .prepare(
+        'SELECT id,model,record,to_address,to_name,subject,body,status,at FROM email_outbox WHERE app=? ORDER BY at DESC,rowid DESC LIMIT 100',
+      )
+      .all(app);
   }
   inbox(app: string, user: string, role: string) {
     const d = this.store.definition(app),

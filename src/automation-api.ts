@@ -16,9 +16,14 @@ export async function automationApi(
   res: ServerResponse,
 ) {
   if (
-    !['jobs', 'automation-preview', 'automation-run', 'notifications', 'connectors'].includes(
-      resource,
-    )
+    ![
+      'jobs',
+      'automation-preview',
+      'automation-run',
+      'notifications',
+      'connectors',
+      'email-outbox',
+    ].includes(resource)
   )
     return false;
   const principal = auth.principal(identity, app);
@@ -40,6 +45,11 @@ export async function automationApi(
       assert(req.method === 'PUT' && id === 'whatsapp', 'Method not allowed.', 405);
       json(res, vault.save(app, await body(req), identity.id));
     }
+    return true;
+  }
+  if (resource === 'email-outbox') {
+    assert(req.method === 'GET', 'Method not allowed.', 405);
+    json(res, engine.outbox(app));
     return true;
   }
   if (resource === 'jobs') {

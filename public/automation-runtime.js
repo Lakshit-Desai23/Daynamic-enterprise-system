@@ -16,11 +16,26 @@ export async function mountInbox(root, base) {
       }),
   );
 }
+/** The last 100 emails automations recorded for this workspace (test mode: none were sent). */
+export async function mountEmailOutbox(root, definition, base) {
+  const mails = await request(base + '/email-outbox');
+  root.className = 'feature-panel outbox-panel';
+  root.innerHTML = `<div class="feature-heading"><div><h2>Email outbox <span>test mode</span></h2><p>Emails your automations would send. Nothing leaves this computer until a mail server is connected.</p></div><button data-refresh>Refresh</button></div>${
+    mails
+      .map(
+        (e) =>
+          `<details class="outbox-item"><summary><strong>${esc(e.subject)}</strong><span>to ${esc(e.to_name ? e.to_name + ' <' + e.to_address + '>' : e.to_address)}</span><small>${esc(new Date(e.at).toLocaleString())} · ${esc(definition.models.find((m) => m.id === e.model)?.name || e.model)}</small></summary><pre>${esc(e.body)}</pre></details>`,
+      )
+      .join('') ||
+    '<p class="feature-muted">No emails yet. Add a “Send an email” step to an automation.</p>'
+  }`;
+  root.querySelector('[data-refresh]').onclick = () => mountEmailOutbox(root, definition, base);
+}
 export async function mountJobs(root, definition, base) {
   const jobs = await request(base + '/jobs'),
     rules = definition.automations || [];
   root.className = 'feature-panel jobs-panel';
-  root.innerHTML = `<div class="feature-heading"><div><h2>Automation runs</h2><p>Queued work, durable progress, and external delivery outcomes.</p></div><button data-refresh>Refresh</button></div><div class="feature-table-wrap"><table><thead><tr><th>AUTOMATION</th><th>STATUS</th><th>PROGRESS</th><th>DETAILS</th><th></th></tr></thead><tbody>${jobs.map((j) => `<tr><td><strong>${esc(rules.find((r) => r.id === j.rule)?.name || j.rule)}</strong><small>${esc(new Date(j.created).toLocaleString())}</small></td><td><span class="job-status ${j.status}">${esc(j.status)}</span></td><td>${j.kind === 'scan' ? 'Record scan' : j.progress + ' step' + (j.progress === 1 ? '' : 's') + ' completed'}<small>${j.attempts} attempt${j.attempts === 1 ? '' : 's'}</small></td><td>${esc(j.error || j.results.map((r) => (r.simulated ? 'Test mode: no message sent' : r.type === 'notify' ? r.recipients + ' recipients' : r.type === 'schedule_scan' ? r.matched + ' records queued' : r.type === 'whatsapp' ? 'Accepted by provider' : r.type)).join(' · '))}</td><td>${j.status === 'queued' ? `<button data-cancel="${j.id}">Cancel</button>` : ['failed', 'uncertain', 'cancelled'].includes(j.status) ? `<button data-retry="${j.id}" data-uncertain="${j.status === 'uncertain'}">${j.status === 'uncertain' ? 'Review retry' : 'Retry'}</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5">No automation runs yet. Enable a rule, create a matching record, or run it once.</td></tr>'}</tbody></table></div><p class="feature-message" role="status"></p>`;
+  root.innerHTML = `<div class="feature-heading"><div><h2>Automation runs</h2><p>Queued work, durable progress, and external delivery outcomes.</p></div><button data-refresh>Refresh</button></div><div class="feature-table-wrap"><table><thead><tr><th>AUTOMATION</th><th>STATUS</th><th>PROGRESS</th><th>DETAILS</th><th></th></tr></thead><tbody>${jobs.map((j) => `<tr><td><strong>${esc(rules.find((r) => r.id === j.rule)?.name || j.rule)}</strong><small>${esc(new Date(j.created).toLocaleString())}</small></td><td><span class="job-status ${j.status}">${esc(j.status)}</span></td><td>${j.kind === 'scan' ? 'Record scan' : j.progress + ' step' + (j.progress === 1 ? '' : 's') + ' completed'}<small>${j.attempts} attempt${j.attempts === 1 ? '' : 's'}</small></td><td>${esc(j.error || j.results.map((r) => (r.simulated ? 'Test mode: no message sent' : r.type === 'notify' ? r.recipients + ' recipients' : r.type === 'email' ? r.recipients + ' email' + (r.recipients === 1 ? '' : 's') + ' in the outbox' : r.type === 'schedule_scan' ? r.matched + ' records queued' : r.type === 'whatsapp' ? 'Accepted by provider' : r.type)).join(' · '))}</td><td>${j.status === 'queued' ? `<button data-cancel="${j.id}">Cancel</button>` : ['failed', 'uncertain', 'cancelled'].includes(j.status) ? `<button data-retry="${j.id}" data-uncertain="${j.status === 'uncertain'}">${j.status === 'uncertain' ? 'Review retry' : 'Retry'}</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5">No automation runs yet. Enable a rule, create a matching record, or run it once.</td></tr>'}</tbody></table></div><p class="feature-message" role="status"></p>`;
   root.querySelector('[data-refresh]').onclick = () => mountJobs(root, definition, base);
   const operate = async (id, data) => {
     try {
@@ -94,7 +109,7 @@ export async function showRunDialog(definition, rule, base, onComplete) {
       previewed = id;
       previewRevision = result.revision;
       dialog.querySelector('.run-preview').innerHTML =
-        `<p><strong>${result.conditionMatched ? 'Condition matched' : 'Condition did not match'}</strong> · Record revision ${result.revision}</p><ol>${result.actions.map((a) => `<li>${a.type === 'update' ? 'Set ' + esc(a.field) + ' to ' + esc(a.value) : a.type === 'notify' ? 'Notify ' + esc(a.role) + ': ' + esc(a.title) : 'WhatsApp template ' + esc(a.template) + ' to ' + esc(a.phone) + ' · consent ' + (a.consent ? 'yes' : 'no')}</li>`).join('')}</ol>`;
+        `<p><strong>${result.conditionMatched ? 'Condition matched' : 'Condition did not match'}</strong> · Record revision ${result.revision}</p><ol>${result.actions.map((a) => `<li>${a.type === 'update' ? 'Set ' + esc(a.field) + ' to ' + esc(a.value) : a.type === 'notify' ? 'Notify ' + esc(a.role) + ': ' + esc(a.title) : a.type === 'email' ? 'Email “' + esc(a.subject) + '” to ' + (a.addresses.length ? esc(a.addresses.join(', ')) : 'nobody (no address)') : 'WhatsApp template ' + esc(a.template) + ' to ' + esc(a.phone) + ' · consent ' + (a.consent ? 'yes' : 'no')}</li>`).join('')}</ol>`;
       dialog.querySelector('[data-run]').disabled = !result.conditionMatched || !rule.enabled;
     } catch (e) {
       dialog.querySelector('.run-preview').textContent = e.message;

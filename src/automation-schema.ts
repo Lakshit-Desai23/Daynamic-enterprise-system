@@ -68,7 +68,7 @@ export function validateAutomations(d: Definition) {
     );
     for (const action of a.actions) {
       assert(
-        action && ['update', 'notify', 'whatsapp'].includes(action.type),
+        action && ['update', 'notify', 'email', 'whatsapp'].includes(action.type),
         'Unknown automation action.',
       );
       if (action.type === 'update') {
@@ -128,6 +128,34 @@ export function validateAutomations(d: Definition) {
             'Notification templates reference an unknown field.',
           );
         }
+      }
+      if (action.type === 'email') {
+        const [kind, target] = typeof action.to === 'string' ? action.to.split(':') : [];
+        assert(
+          (kind === 'role' &&
+            d.roles.some(
+              (r) => r.id === target && r.permissions.some((p) => p.model === m.id && p.read),
+            )) ||
+            (kind === 'field' && m.fields.some((f) => f.id === target && f.type === 'email')),
+          'Email recipients are a role with read access to this model, or an email field.',
+        );
+        assert(
+          typeof action.subject === 'string' &&
+            action.subject.trim().length > 0 &&
+            action.subject.length <= 200 &&
+            !/[\r\n]/.test(action.subject) &&
+            typeof action.message === 'string' &&
+            action.message.trim().length > 0 &&
+            action.message.length <= 5000,
+          'Enter an email subject (one line) and message.',
+        );
+        for (const text of [action.subject, action.message])
+          assert(
+            [...text.matchAll(/\{\{([^{}]+)\}\}/g)].every((match) =>
+              m.fields.some((f) => f.id === match[1]),
+            ),
+            'Email templates reference an unknown field.',
+          );
       }
       if (action.type === 'whatsapp') {
         assert(
