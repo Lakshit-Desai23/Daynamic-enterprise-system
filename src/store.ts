@@ -19,6 +19,31 @@ export const studioScope = 'system';
 const auditTable =
   'CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, app TEXT NOT NULL, actor TEXT NOT NULL, event TEXT NOT NULL, model TEXT, record TEXT, detail TEXT NOT NULL, at TEXT NOT NULL);';
 
+/** Fills a new record's empty fields from their default values ($today, $me or a fixed value). */
+export function applyDefaults(
+  m: Model,
+  data: Record<string, unknown>,
+  actor: string | Principal,
+  now = new Date(),
+) {
+  const pad = (n: number) => String(n).padStart(2, '0'),
+    today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  for (const f of m.fields) {
+    if (f.defaultValue === undefined || ![undefined, null, ''].includes(data[f.id] as any))
+      continue;
+    if (f.defaultValue === '$today') {
+      if (['date', 'datetime'].includes(f.type))
+        data[f.id] =
+          f.type === 'datetime'
+            ? `${today}T${pad(now.getHours())}:${pad(now.getMinutes())}`
+            : today;
+    } else if (f.defaultValue === '$me') {
+      // Only a signed-in person can be "me"; imports by automations leave the field empty.
+      if (f.type === 'user' && typeof actor !== 'string' && !actor.automation)
+        data[f.id] = actor.userId;
+    } else data[f.id] = f.defaultValue;
+  }
+}
 export class Store {
   readonly router: DatabaseRouter;
   onEvent?: (
@@ -483,6 +508,7 @@ export class Store {
       rejectComputedInput(m, values);
       this.checkFieldWrites(d, m, actor, values);
       let data = structuredClone(values);
+      applyDefaults(m, data, actor);
       for (const w of d.workflows.filter((w) => w.enabled && w.model === model)) {
         assert(
           seed ||

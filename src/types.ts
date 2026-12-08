@@ -18,6 +18,26 @@ export type FieldType =
   | 'location'
   | 'user'
   | 'relation';
+export type BadgeColor = 'gray' | 'green' | 'blue' | 'amber' | 'red' | 'purple' | 'teal' | 'pink';
+/** How a model's records are listed in the app. */
+export type Screen = {
+  layout: 'table' | 'cards' | 'kanban' | 'calendar';
+  visible: string[];
+  /** Kanban: the select field whose options are the columns. */
+  board?: string;
+  /** Calendar: the date or date-and-time field that places records on days. */
+  dateField?: string;
+  /** Order when the screen opens. */
+  sort?: { field: string; direction: 'asc' | 'desc' };
+  /** Filter when the screen opens: a select field and one of its options. */
+  filter?: { field: string; value: string };
+  /** Table: rows grouped under headings by this field. */
+  groupBy?: string;
+  /** Table: a total row for number and amount columns. */
+  totals?: boolean;
+  /** A select field whose option colour marks each row or card. */
+  rowColor?: string;
+};
 export type Operand = { field: string } | { value: string | number | boolean | null };
 export type Formula = {
   operator:
@@ -48,12 +68,25 @@ export type Field = {
   required: boolean;
   unique?: boolean;
   options?: string[];
+  /** Select and multi-select: a badge colour for each option. */
+  optionColors?: Record<string, BadgeColor>;
   relation?: string;
   formula?: Formula;
   rollup?: Rollup;
   minimum?: number;
   maximum?: number;
   showWhen?: Condition;
+  /** Short guidance under the input. */
+  help?: string;
+  /** Example text inside an empty input. */
+  placeholder?: string;
+  /**
+   * Value of a new record when none is given: a fixed value, or $today for date fields and $me
+   * for team-member fields.
+   */
+  defaultValue?: string | number | boolean;
+  /** 'full' spans the whole form row. */
+  width?: 'full';
 };
 export type RecordRule = {
   id: string;
@@ -71,7 +104,7 @@ export type Model = {
   description: string;
   enabled: boolean;
   fields: Field[];
-  screen: { layout: 'table' | 'cards'; visible: string[] };
+  screen: Screen;
   rules?: RecordRule[];
   lockedWhen?: { field: string; states: string[] };
   referenceLocks?: ReferenceLock[];
@@ -79,6 +112,10 @@ export type Model = {
   form?: {
     order: string[];
     help?: string;
+    /** Fields per row on wide screens (default 2). */
+    columns?: 1 | 2 | 3;
+    /** Headings placed before a field, such as "Contact details". */
+    sections?: { title: string; start: string }[];
     related?: { model: string; relation: string; title: string }[];
   };
   attachments?: boolean;
@@ -217,7 +254,16 @@ export type DocumentTemplate = {
   /** Heading and rule colour as #rrggbb; the default is the studio green. */
   accent?: string;
 };
+/** The app's menu: order, hidden forms, icons and the screen that opens first. */
+export type AppMenu = {
+  order?: string[];
+  hidden?: string[];
+  icons?: Record<string, string>;
+  /** 'page:<id>' or 'model:<id>'. */
+  home?: string;
+};
 export type Definition = {
+  menu?: AppMenu;
   documents?: DocumentTemplate[];
   pages?: AppPage[];
   recordActions?: RecordAction[];
@@ -243,8 +289,18 @@ export type Definition = {
     primary: string;
     radius: number;
     density: 'comfortable' | 'compact';
-    font: 'sans' | 'serif';
+    font: 'sans' | 'serif' | 'indic' | 'rounded' | 'geometric' | 'mono';
     navigation: 'sidebar' | 'top';
+    /** Light, dark, or following the person's device setting. */
+    mode?: 'light' | 'dark' | 'auto';
+    /** Colour of the side menu. */
+    sidebar?: 'light' | 'dark' | 'brand';
+    /** Company logo as a PNG, JPEG or WebP data URL (at most about 150 KB). */
+    logo?: string;
+    /** Line under the app name, such as the company's slogan. */
+    tagline?: string;
+    /** Welcome text on the sign-in page of an exported app. */
+    loginMessage?: string;
   };
   models: Model[];
   workflows: Workflow[];

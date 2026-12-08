@@ -1,4 +1,4 @@
-import { esc } from './runtime.js';
+import { esc, menuIcons } from './runtime.js';
 import { documentEditor, duplicateTemplate } from './document-editor.js';
 const uid = (prefix) => prefix + '_' + crypto.randomUUID().replaceAll('-', '').slice(0, 12);
 const option = (id, name, value) =>
@@ -29,7 +29,7 @@ function modal(title, content, onSave) {
 const roleChecks = (d, roles = ['admin']) =>
   `<fieldset><legend>Who can use this?</legend>${d.roles.map((r) => `<label class="feature-check"><input type="checkbox" name="roles" value="${r.id}" ${roles.includes(r.id) ? 'checked' : ''}>${esc(r.name)}</label>`).join('')}</fieldset>`;
 export function mountExperienceStudio(root, d, save, refresh) {
-  root.innerHTML = `<section class="pack-picker"><article class="panel pack-panel"><h2>Pages & dashboards</h2><p class="muted">Build pages from metrics, charts, recent records and text.</p><button class="primary" data-new-page>Add page</button>${(d.pages || []).map((p) => `<p><button class="text-button" data-page="${p.id}">${esc(p.name)} · ${p.widgets.length} widgets</button><button class="text-button" data-delete-page="${p.id}">Remove</button></p>`).join('')}</article><article class="panel pack-panel"><h2>Forms & related records</h2><p class="muted">Order fields, add help, show fields conditionally and enable attachments.</p><label>Choose a form<select data-form><option value="">Choose…</option>${d.models.map((m) => option(m.id, m.name)).join('')}</select></label></article><article class="panel pack-panel"><h2>Custom record buttons</h2><p class="muted">Update fields or create related records in one transaction, with the user's permissions.</p><button class="primary" data-new-action ${d.models.length ? '' : 'disabled'}>Add button</button>${(d.recordActions || []).map((a) => `<p><button class="text-button" data-action-edit="${a.id}">${esc(a.name)}</button><button class="text-button" data-action-delete="${a.id}">Remove</button></p>`).join('')}</article><article class="panel pack-panel"><h2>Printable documents</h2><p class="muted">Design invoices, quotations, receipts and cost sheets that people save as PDF.</p><button class="primary" data-new-document ${d.models.length ? '' : 'disabled'}>Add document</button>${d.documents?.length ? `<ul class="doc-template-list">${d.documents.map((t) => `<li><div><button class="text-button" data-document-edit="${esc(t.id)}">${esc(t.name)}</button><small>${esc(d.models.find((m) => m.id === t.model)?.name || '')}</small></div><span><button class="text-button" data-document-copy="${esc(t.id)}" aria-label="Duplicate ${esc(t.name)}">Duplicate</button><button class="text-button" data-document-delete="${esc(t.id)}" aria-label="Remove ${esc(t.name)}">Remove</button></span></li>`).join('')}</ul>` : ''}</article></section><section class="panel pack-panel"><h2>Client onboarding</h2><p class="muted">Set up the welcome checklist for each installation. Company details and completion progress stay in that installation.</p><button class="button" data-onboarding>Edit checklist</button></section>`;
+  root.innerHTML = `<section class="pack-picker"><article class="panel pack-panel"><h2>Pages & dashboards</h2><p class="muted">Build pages from metrics, charts, recent records and text.</p><button class="primary" data-new-page>Add page</button>${(d.pages || []).map((p) => `<p><button class="text-button" data-page="${p.id}">${esc(p.name)} · ${p.widgets.length} widgets</button><button class="text-button" data-delete-page="${p.id}">Remove</button></p>`).join('')}</article><article class="panel pack-panel"><h2>Forms & related records</h2><p class="muted">Order fields, add help, show fields conditionally and enable attachments.</p><label>Choose a form<select data-form><option value="">Choose…</option>${d.models.map((m) => option(m.id, m.name)).join('')}</select></label></article><article class="panel pack-panel"><h2>Custom record buttons</h2><p class="muted">Update fields or create related records in one transaction, with the user's permissions.</p><button class="primary" data-new-action ${d.models.length ? '' : 'disabled'}>Add button</button>${(d.recordActions || []).map((a) => `<p><button class="text-button" data-action-edit="${a.id}">${esc(a.name)}</button><button class="text-button" data-action-delete="${a.id}">Remove</button></p>`).join('')}</article><article class="panel pack-panel"><h2>Printable documents</h2><p class="muted">Design invoices, quotations, receipts and cost sheets that people save as PDF.</p><button class="primary" data-new-document ${d.models.length ? '' : 'disabled'}>Add document</button>${d.documents?.length ? `<ul class="doc-template-list">${d.documents.map((t) => `<li><div><button class="text-button" data-document-edit="${esc(t.id)}">${esc(t.name)}</button><small>${esc(d.models.find((m) => m.id === t.model)?.name || '')}</small></div><span><button class="text-button" data-document-copy="${esc(t.id)}" aria-label="Duplicate ${esc(t.name)}">Duplicate</button><button class="text-button" data-document-delete="${esc(t.id)}" aria-label="Remove ${esc(t.name)}">Remove</button></span></li>`).join('')}</ul>` : ''}</article></section><section class="panel pack-panel"><h2>App menu & home page</h2><p class="muted">Choose the order of forms in the menu, their icons, which ones stay out of the menu, and the screen that opens first.</p><button class="button" data-menu>Edit menu</button></section><section class="panel pack-panel"><h2>Client onboarding</h2><p class="muted">Set up the welcome checklist for each installation. Company details and completion progress stay in that installation.</p><button class="button" data-onboarding>Edit checklist</button></section>`;
   const run = (fn) => async () => {
     try {
       await fn();
@@ -193,6 +193,7 @@ export function mountExperienceStudio(root, d, save, refresh) {
   function formEditor(m) {
     const fields = structuredClone(m.fields),
       order = [...(m.form?.order || m.fields.map((f) => f.id))],
+      headings = Object.fromEntries((m.form?.sections || []).map((s) => [s.start, s.title])),
       sections = d.models.flatMap((child) =>
         child.fields
           .filter((f) => f.type === 'relation' && f.relation === m.id)
@@ -200,16 +201,21 @@ export function mountExperienceStudio(root, d, save, refresh) {
       );
     const el = modal(
       'Customize ' + m.name,
-      `<label>Instructions shown above the form<textarea name="help" maxlength="1000">${esc(m.form?.help || '')}</textarea></label><label class="feature-check"><input type="checkbox" name="attachments" ${m.attachments ? 'checked' : ''}>Enable local file attachments</label><h3>Field order and visibility</h3><div data-field-order></div><fieldset><legend>Related records shown on the same screen</legend>${sections.map((s, i) => `<label class="feature-check"><input type="checkbox" name="related" value="${i}" ${m.form?.related ? (m.form.related.some((r) => r.model === s.model && r.relation === s.relation) ? 'checked' : '') : 'checked'}>${esc(s.title)}</label>`).join('') || '<p>No other form has a relationship to this one yet.</p>'}</fieldset>`,
+      `<label>Instructions shown above the form<textarea name="help" maxlength="1000">${esc(m.form?.help || '')}</textarea></label><label>Fields per row<select name="columns">${[1, 2, 3].map((n) => option(String(n), n === 1 ? 'One column' : n + ' columns', String(m.form?.columns || 2))).join('')}</select></label><label class="feature-check"><input type="checkbox" name="attachments" ${m.attachments ? 'checked' : ''}>Enable local file attachments</label><h3>Field order and visibility</h3><p class="muted">Details sets a heading before the field, help text, an example, a default value and full width.</p><div data-field-order></div><fieldset><legend>Related records shown on the same screen</legend>${sections.map((s, i) => `<label class="feature-check"><input type="checkbox" name="related" value="${i}" ${m.form?.related ? (m.form.related.some((r) => r.model === s.model && r.relation === s.relation) ? 'checked' : '') : 'checked'}>${esc(s.title)}</label>`).join('') || '<p>No other form has a relationship to this one yet.</p>'}</fieldset>`,
       async (f) => {
         await save((n) => {
           const target = n.models.find((model) => model.id === m.id);
           target.fields = fields;
           target.attachments = f.has('attachments');
+          const sectionList = order
+            .filter((id) => headings[id]?.trim())
+            .map((id) => ({ title: headings[id].trim(), start: id }));
           target.form = {
             order,
             help: f.get('help'),
             related: f.getAll('related').map((i) => sections[Number(i)]),
+            ...(f.get('columns') !== '2' ? { columns: Number(f.get('columns')) } : {}),
+            ...(sectionList.length ? { sections: sectionList } : {}),
           };
         });
         refresh();
@@ -219,7 +225,13 @@ export function mountExperienceStudio(root, d, save, refresh) {
       el.querySelector('[data-field-order]').innerHTML = order
         .map((id, i) => {
           const f = fields.find((f) => f.id === id);
-          return `<div class="pack-review"><strong>${esc(f.name)}</strong>${f.showWhen ? ' · Conditional' : ''}<button type="button" data-order-up="${i}" ${i ? '' : 'disabled'}>↑</button><button type="button" data-condition="${id}" ${f.formula || f.rollup ? 'disabled' : ''}>Visibility</button></div>`;
+          const notes = [
+            headings[id] && 'Heading: ' + headings[id],
+            f.showWhen && 'Conditional',
+            f.defaultValue !== undefined && 'Default',
+            f.width === 'full' && 'Full width',
+          ].filter(Boolean);
+          return `<div class="pack-review"><strong>${esc(f.name)}</strong>${notes.length ? ' · ' + esc(notes.join(' · ')) : ''}<button type="button" data-order-up="${i}" ${i ? '' : 'disabled'}>↑</button><button type="button" data-details="${id}">Details</button><button type="button" data-condition="${id}" ${f.formula || f.rollup ? 'disabled' : ''}>Visibility</button></div>`;
         })
         .join('');
       el.querySelectorAll('[data-order-up]').forEach(
@@ -228,6 +240,51 @@ export function mountExperienceStudio(root, d, save, refresh) {
             const i = Number(b.dataset.orderUp);
             [order[i - 1], order[i]] = [order[i], order[i - 1]];
             render();
+          }),
+      );
+      el.querySelectorAll('[data-details]').forEach(
+        (b) =>
+          (b.onclick = () => {
+            const field = fields.find((f) => f.id === b.dataset.details),
+              controlled = d.workflows.some((w) => w.model === m.id && w.field === field.id),
+              canDefault =
+                !field.formula &&
+                !field.rollup &&
+                !controlled &&
+                !['file', 'image', 'signature', 'relation', 'multiselect'].includes(field.type),
+              current = field.defaultValue === undefined ? '' : String(field.defaultValue);
+            const defaultInput = !canDefault
+              ? '<p class="muted">This field cannot have a default value.</p>'
+              : field.type === 'select'
+                ? `<label>Default value<select name="defaultValue"><option value="">No default</option>${field.options.map((o) => option(o, o, current)).join('')}</select></label>`
+                : field.type === 'boolean'
+                  ? `<label>Default value<select name="defaultValue">${option('', 'No default', current)}${option('true', 'Yes', current)}${option('false', 'No', current)}</select></label>`
+                  : ['date', 'datetime'].includes(field.type)
+                    ? `<label>Default value<select name="defaultValue">${option('', 'No default', current)}${option('$today', 'Today', current)}</select></label>`
+                    : field.type === 'user'
+                      ? `<label>Default value<select name="defaultValue">${option('', 'No default', current)}${option('$me', 'The person creating the record', current)}</select></label>`
+                      : `<label>Default value<input name="defaultValue" value="${esc(current)}" maxlength="500"></label>`;
+            modal(
+              field.name + ': details',
+              `<label>Heading before this field (optional)<input name="heading" maxlength="80" value="${esc(headings[field.id] || '')}" placeholder="e.g. Contact details"></label><label>Help text under the input<input name="help" maxlength="300" value="${esc(field.help || '')}"></label><label>Example inside the empty input<input name="placeholder" maxlength="120" value="${esc(field.placeholder || '')}"></label>${defaultInput}<label class="feature-check"><input type="checkbox" name="full" ${field.width === 'full' ? 'checked' : ''}>Use the full width of the form</label>`,
+              (f) => {
+                const text = (key) => String(f.get(key) || '').trim();
+                headings[field.id] = text('heading');
+                for (const key of ['help', 'placeholder'])
+                  if (text(key)) field[key] = text(key);
+                  else delete field[key];
+                if (f.has('full')) field.width = 'full';
+                else delete field.width;
+                const value = f.has('defaultValue') ? String(f.get('defaultValue')) : '';
+                if (!canDefault || value === '') delete field.defaultValue;
+                else if (['number', 'currency'].includes(field.type)) {
+                  if (!Number.isFinite(Number(value))) throw new Error('Enter a number.');
+                  field.defaultValue = Number(value);
+                } else if (field.type === 'boolean') field.defaultValue = value === 'true';
+                else field.defaultValue = value;
+                render();
+              },
+            );
           }),
       );
       el.querySelectorAll('[data-condition]').forEach(
@@ -281,6 +338,68 @@ export function mountExperienceStudio(root, d, save, refresh) {
         refresh();
       })),
   );
+  root.querySelector('[data-menu]').onclick = () => menuEditor();
+  function menuEditor() {
+    const menu = structuredClone(d.menu || {}),
+      order = [
+        ...(menu.order || []).filter((id) => d.models.some((m) => m.id === id)),
+        ...d.models.map((m) => m.id).filter((id) => !(menu.order || []).includes(id)),
+      ],
+      hidden = new Set(menu.hidden || []),
+      icons = { ...(menu.icons || {}) };
+    const name = (id) => d.models.find((m) => m.id === id)?.name || id;
+    const el = modal(
+      'App menu & home page',
+      `<label>Opens on<select name="home"><option value="">The first screen in the menu</option>${(d.pages || []).map((p) => option('page:' + p.id, 'Page: ' + p.name, menu.home)).join('')}${d.models.map((m) => option('model:' + m.id, 'Form: ' + m.name, menu.home)).join('')}</select></label><div data-menu-list class="menu-list"></div><p class="muted">Forms out of the menu can still be opened from related records, search and buttons. Group forms under headings in Modules.</p>`,
+      async (f) => {
+        const next = {
+          order,
+          ...(hidden.size ? { hidden: [...hidden] } : {}),
+          ...(Object.keys(icons).length ? { icons } : {}),
+          ...(f.get('home') ? { home: f.get('home') } : {}),
+        };
+        if (next.home && next.home.startsWith('model:') && hidden.has(next.home.slice(6)))
+          throw new Error('The home screen cannot be a form that is out of the menu.');
+        await save((n) => (n.menu = next));
+        refresh();
+      },
+    );
+    const render = () => {
+      el.querySelector('[data-menu-list]').innerHTML = order
+        .map(
+          (id, i) =>
+            `<div class="menu-row"><select data-icon="${id}" aria-label="Icon for ${esc(name(id))}">${menuIcons.map((icon) => option(icon, icon[0].toUpperCase() + icon.slice(1), icons[id] || 'list')).join('')}</select><strong>${esc(name(id))}</strong><label class="feature-check"><input type="checkbox" data-shown="${id}" ${hidden.has(id) ? '' : 'checked'}>In menu</label><button type="button" data-menu-up="${i}" aria-label="Move ${esc(name(id))} up" ${i ? '' : 'disabled'}>↑</button><button type="button" data-menu-down="${i}" aria-label="Move ${esc(name(id))} down" ${i < order.length - 1 ? '' : 'disabled'}>↓</button></div>`,
+        )
+        .join('');
+      el.querySelectorAll('[data-icon]').forEach(
+        (s) =>
+          (s.onchange = () => {
+            if (s.value === 'list') delete icons[s.dataset.icon];
+            else icons[s.dataset.icon] = s.value;
+          }),
+      );
+      el.querySelectorAll('[data-shown]').forEach(
+        (c) =>
+          (c.onchange = () =>
+            c.checked ? hidden.delete(c.dataset.shown) : hidden.add(c.dataset.shown)),
+      );
+      const move = (i, step) => {
+        [order[i], order[i + step]] = [order[i + step], order[i]];
+        render();
+        // Keep focus on the moved row; at the top or bottom the other arrow takes it.
+        const same = el.querySelector(`[data-menu-${step < 0 ? 'up' : 'down'}="${i + step}"]`),
+          other = el.querySelector(`[data-menu-${step < 0 ? 'down' : 'up'}="${i + step}"]`);
+        (same && !same.disabled ? same : other)?.focus();
+      };
+      el.querySelectorAll('[data-menu-up]').forEach(
+        (b) => (b.onclick = () => move(Number(b.dataset.menuUp), -1)),
+      );
+      el.querySelectorAll('[data-menu-down]').forEach(
+        (b) => (b.onclick = () => move(Number(b.dataset.menuDown), 1)),
+      );
+    };
+    render();
+  }
   root.querySelector('[data-new-action]').onclick = () => actionEditor();
   root
     .querySelectorAll('[data-action-edit]')

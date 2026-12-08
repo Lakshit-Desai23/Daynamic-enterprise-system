@@ -3,8 +3,8 @@
   align-items: center;
   gap: 20px;
   padding: 16px 24px;
-  border-bottom: 1px solid #e0e8e2;
-  background: #f9fbf8;
+  border-bottom: 1px solid var(--rt-border, #e0e8e2);
+  background: var(--rt-soft, #f9fbf8);
 }
 .rt-global-search {
   position: relative;
@@ -20,7 +20,7 @@
 .rt-global-search input {
   width: 100%;
   padding: 11px;
-  border: 1px solid #d5dfd7;
+  border: 1px solid var(--rt-border, #d5dfd7);
   border-radius: 8px;
 }
 .rt-search-results {
@@ -29,9 +29,9 @@
   left: 0;
   right: 0;
   z-index: 15;
-  background: white;
+  background: var(--rt-surface, white);
   box-shadow: 0 14px 40px #102b2222;
-  border: 1px solid #dce5de;
+  border: 1px solid var(--rt-border, #dce5de);
   max-height: 350px;
   overflow: auto;
   padding: 12px;
@@ -43,15 +43,15 @@
   text-align: left;
   justify-content: space-between;
   border: 0;
-  background: white;
+  background: var(--rt-surface, white);
   padding: 12px;
   cursor: pointer;
 }
 .rt-search-results button:hover {
-  background: #eef5f0;
+  background: var(--rt-soft, #eef5f0);
 }
 .rt-search-results span {
-  color: #66776b;
+  color: var(--rt-muted, #66776b);
   font-size: 12px;
 }
 .rt-dashboard {
@@ -64,8 +64,8 @@
 }
 .rt-widget {
   padding: 24px;
-  background: white;
-  border: 1px solid #dce5de;
+  background: var(--rt-surface, white);
+  border: 1px solid var(--rt-border, #dce5de);
   border-radius: 12px;
   overflow: hidden;
 }
@@ -75,7 +75,7 @@
 }
 .rt-widget p {
   line-height: 1.7;
-  color: #63766a;
+  color: var(--rt-muted, #63766a);
 }
 .rt-widget li {
   margin: 12px 0;
@@ -100,7 +100,7 @@
   font-size: 12px;
 }
 .rt-chart-row > div {
-  background: #edf2ec;
+  background: var(--rt-soft, #edf2ec);
   height: 12px;
   border-radius: 8px;
 }
@@ -114,7 +114,7 @@
 .rt-files,
 .rt-onboarding {
   padding: 20px;
-  border-top: 1px solid #e0e6e1;
+  border-top: 1px solid var(--rt-border, #e0e6e1);
 }
 .rt-related h3,
 .rt-files h3 {
@@ -123,12 +123,12 @@
 }
 .rt-related small {
   font-weight: 400;
-  color: #6a7b6e;
+  color: var(--rt-muted, #6a7b6e);
 }
 .rt-related p,
 .rt-files p,
 .rt-onboarding p {
-  color: #66756b;
+  color: var(--rt-muted, #66756b);
   font-size: 12px;
   line-height: 1.6;
 }
@@ -146,7 +146,7 @@
 }
 .rt-dialog .rt-form-help {
   padding: 0 24px;
-  color: #63766a;
+  color: var(--rt-muted, #63766a);
   line-height: 1.6;
 }
 .rt-dialog [hidden] {
@@ -158,19 +158,19 @@
 .rt-nav-group > small {
   display: block;
   font-size: 10px;
-  color: #7b8a7f;
+  color: var(--rt-muted, #7b8a7f);
   margin: 10px 10px;
 }
 .rt-extra-actions {
   padding: 15px 24px;
-  border-top: 1px solid #e0e8e0;
+  border-top: 1px solid var(--rt-border, #e0e8e0);
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
 }
 .rt-lock-notice {
   padding: 12px 24px;
-  background: #f6f4e9;
+  background: var(--rt-soft, #f6f4e9);
   color: #6a613b;
   font-size: 13px;
 }
@@ -398,22 +398,22 @@
 }
 .rt-dialog {
   box-shadow: 0 28px 90px #163a2930;
-  background: white;
+  background: var(--rt-surface, white);
 }
 .rt-dialog header {
-  background: linear-gradient(120deg, #f2f8f3, #fff);
+  background: linear-gradient(120deg, var(--rt-soft, #f2f8f3), var(--rt-surface, #fff));
 }
 .rt-fields :is(input, select, textarea) {
   width: 100%;
   min-height: 42px;
-  background: #fbfdfb;
+  background: var(--rt-surface, #fbfdfb);
 }
 .rt-fields label {
   line-height: 1.5;
-  color: #45634f;
+  color: var(--rt-text, #45634f);
 }
 .rt-dialog footer {
-  background: #f8fbf8;
+  background: var(--rt-soft, #f8fbf8);
 }
 @media (max-width: 600px) {
   .feature-dialog [data-body] {
@@ -597,4 +597,27 @@
 .doc-template-list li > div .text-button {
   font-size: 14px;
   font-weight: 600;
+}
+
+/* Menu editor: one compact row per form. */
+.feature-dialog .menu-list {
+  display: grid;
+  gap: 6px;
+}
+.feature-dialog .menu-row {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr) auto 38px 38px;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid #e0e8e2;
+  border-radius: 10px;
+}
+.feature-dialog .menu-row select {
+  min-height: 34px;
+  padding: 5px 8px;
+}
+.feature-dialog .menu-row button {
+  min-height: 34px;
+  padding: 4px;
 }

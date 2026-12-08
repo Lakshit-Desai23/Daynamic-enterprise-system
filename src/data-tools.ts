@@ -53,6 +53,22 @@ export function queryRecords(
         : ' AND CAST(json_extract(payload,?) AS TEXT)=?';
     values.push(`$.${field}`, filter);
   }
+  // Calendar: records whose date field falls in [rangeFrom, rangeTo).
+  const rangeField = params.get('rangeField');
+  if (rangeField) {
+    const from = params.get('rangeFrom') || '',
+      to = params.get('rangeTo') || '';
+    assert(
+      m.fields.some(
+        (f) => f.id === rangeField && ['date', 'datetime'].includes(f.type) && !hidden.has(f.id),
+      ) &&
+        /^\d{4}-\d{2}-\d{2}$/.test(from) &&
+        /^\d{4}-\d{2}-\d{2}$/.test(to),
+      'Invalid date range.',
+    );
+    where += ' AND json_extract(payload,?)>=? AND json_extract(payload,?)<?';
+    values.push(`$.${rangeField}`, from, `$.${rangeField}`, to);
+  }
   const total = Number(
     store
       .tenant(app)
@@ -66,7 +82,32 @@ export function queryRecords(
     .prepare(`SELECT * FROM records WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
     .all(...args)
     .map((r) => store.redact(d, model, actor, store.decode(r)));
-  return { rows, total, page, size, pages: Math.max(1, Math.ceil(total / size)) };
+  // Totals of every number and amount field the person may see, over all matching records.
+  let totals: Record<string, number> | undefined;
+  if (params.get('totals') === '1') {
+    const numeric = m.fields.filter(
+      (f) => ['number', 'currency'].includes(f.type) && !hidden.has(f.id),
+    );
+    const sums = numeric.length
+      ? store
+          .tenant(app)
+          .prepare(
+            `SELECT ${numeric.map((_, i) => `COALESCE(SUM(json_extract(payload,?)),0) AS t${i}`).join(',')} FROM records WHERE ${where}`,
+          )
+          .get(...numeric.map((f) => `$.${f.id}`), ...values)!
+      : {};
+    totals = Object.fromEntries(
+      numeric.map((f, i) => [f.id, Math.round(Number(sums[`t${i}`]) * 100) / 100]),
+    );
+  }
+  return {
+    rows,
+    total,
+    page,
+    size,
+    pages: Math.max(1, Math.ceil(total / size)),
+    ...(totals ? { totals } : {}),
+  };
 }
 export function report(
   store: Store,

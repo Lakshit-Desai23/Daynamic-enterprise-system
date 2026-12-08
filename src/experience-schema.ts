@@ -1,5 +1,6 @@
 import type { Definition, Model, ValueMapping } from './types.ts';
 import { assert } from './errors.ts';
+import { validators } from './validators.ts';
 import { validateCondition } from './predicates.ts';
 import { pruneDocuments, validateDocuments } from './documents.ts';
 const id = (v: unknown) =>
@@ -55,8 +56,87 @@ function mappings(d: Definition, source: Model, target: Model, values: ValueMapp
       );
   }
 }
+export const menuIcons = [
+  'list',
+  'people',
+  'person',
+  'building',
+  'home',
+  'box',
+  'cart',
+  'truck',
+  'money',
+  'invoice',
+  'calendar',
+  'clipboard',
+  'chart',
+  'phone',
+  'star',
+  'tag',
+  'briefcase',
+  'file',
+  'clock',
+  'check',
+];
 export function validateExperience(d: Definition) {
   validateDocuments(d);
+  if (d.menu !== undefined) {
+    const models = new Set(d.models.map((m) => m.id)),
+      ids = (list: unknown) =>
+        Array.isArray(list) &&
+        list.length <= 200 &&
+        new Set(list).size === list.length &&
+        list.every((id) => models.has(id));
+    assert(
+      d.menu &&
+        typeof d.menu === 'object' &&
+        (d.menu.order === undefined || ids(d.menu.order)) &&
+        (d.menu.hidden === undefined || ids(d.menu.hidden)) &&
+        (d.menu.icons === undefined ||
+          (typeof d.menu.icons === 'object' &&
+            Object.entries(d.menu.icons).every(
+              ([id, icon]) => models.has(id) && menuIcons.includes(icon),
+            ))),
+      'Invalid menu settings.',
+    );
+    if (d.menu.home !== undefined) {
+      const [kind, id] = String(d.menu.home).split(':');
+      assert(
+        (kind === 'model' && models.has(id) && !d.menu.hidden?.includes(id)) ||
+          (kind === 'page' && !!d.pages?.some((p) => p.id === id)),
+        'The home screen must be a page or a form shown in the menu.',
+      );
+    }
+  }
+  for (const m of d.models)
+    for (const f of m.fields) {
+      assert(
+        (f.help === undefined || text(f.help, 300)) &&
+          (f.placeholder === undefined || text(f.placeholder, 120)) &&
+          (f.width === undefined || f.width === 'full'),
+        `${f.name}: invalid help, placeholder or width.`,
+      );
+      if (f.defaultValue !== undefined) {
+        const special =
+          (f.defaultValue === '$today' && ['date', 'datetime'].includes(f.type)) ||
+          (f.defaultValue === '$me' && f.type === 'user');
+        assert(
+          !f.formula &&
+            !f.rollup &&
+            !d.workflows.some((w) => w.model === m.id && w.field === f.id) &&
+            !['file', 'image', 'signature', 'relation', 'multiselect'].includes(f.type) &&
+            (special ||
+              (!['$today', '$me'].includes(f.defaultValue as string) &&
+                (
+                  validators[f.type as keyof typeof validators] as (
+                    v: unknown,
+                    f: unknown,
+                  ) => boolean
+                )(f.defaultValue, f))),
+          `${f.name}: the default value does not fit this field.`,
+        );
+      }
+    }
   for (const m of d.models) {
     if (m.attachments !== undefined)
       assert(typeof m.attachments === 'boolean', 'Invalid attachment setting.');
@@ -84,6 +164,20 @@ export function validateExperience(d: Definition) {
       assert(
         !m.form.related || (Array.isArray(m.form.related) && m.form.related.length <= 20),
         'Invalid related sections.',
+      );
+      assert(
+        m.form.columns === undefined || [1, 2, 3].includes(m.form.columns),
+        'A form has 1, 2 or 3 columns.',
+      );
+      assert(
+        m.form.sections === undefined ||
+          (Array.isArray(m.form.sections) &&
+            m.form.sections.length <= 20 &&
+            new Set(m.form.sections.map((s) => s?.start)).size === m.form.sections.length &&
+            m.form.sections.every(
+              (s) => s && text(s.title, 80) && m.fields.some((f) => f.id === s.start),
+            )),
+        `${m.name}: each form heading needs a title and the field it comes before.`,
       );
       const seen = new Set();
       for (const section of m.form.related || []) {
@@ -225,6 +319,13 @@ export function validateExperience(d: Definition) {
 }
 export function pruneExperience(d: Definition, selected: Set<string>) {
   pruneDocuments(d, selected);
+  if (d.menu) {
+    const keep = (id: string) => selected.has(id);
+    if (d.menu.order) d.menu.order = d.menu.order.filter(keep);
+    if (d.menu.hidden) d.menu.hidden = d.menu.hidden.filter(keep);
+    if (d.menu.icons)
+      d.menu.icons = Object.fromEntries(Object.entries(d.menu.icons).filter(([id]) => keep(id)));
+  }
   for (const m of d.models)
     if (m.form?.related) m.form.related = m.form.related.filter((s) => selected.has(s.model));
   if (d.pages)
@@ -241,4 +342,11 @@ export function pruneExperience(d: Definition, selected: Set<string>) {
     );
   if (d.onboarding)
     d.onboarding.steps = d.onboarding.steps.filter((s) => !s.model || selected.has(s.model));
+  // A home screen that did not make it into the build falls back to the first screen.
+  const home = d.menu?.home?.split(':');
+  if (
+    home &&
+    !(home[0] === 'model' ? selected.has(home[1]) : d.pages?.some((p) => p.id === home[1]))
+  )
+    delete d.menu!.home;
 }

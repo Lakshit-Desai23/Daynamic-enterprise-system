@@ -192,6 +192,74 @@ function fieldAccessDialog(roleId, modelId) {
     },
   );
 }
+/** Ready-made looks; choosing one fills the appearance form. */
+const themePresets = [
+  { name: 'Forest', primary: '#176b52', radius: 10, font: 'sans', sidebar: 'light', mode: 'light' },
+  { name: 'Ocean', primary: '#1f5fa8', radius: 12, font: 'sans', sidebar: 'dark', mode: 'light' },
+  {
+    name: 'Royal',
+    primary: '#5b3cc4',
+    radius: 14,
+    font: 'geometric',
+    sidebar: 'brand',
+    mode: 'light',
+  },
+  {
+    name: 'Sunset',
+    primary: '#c2410c',
+    radius: 10,
+    font: 'rounded',
+    sidebar: 'light',
+    mode: 'light',
+  },
+  { name: 'Ruby', primary: '#b91c3c', radius: 6, font: 'serif', sidebar: 'light', mode: 'light' },
+  {
+    name: 'Corporate',
+    primary: '#334155',
+    radius: 4,
+    font: 'sans',
+    sidebar: 'dark',
+    mode: 'light',
+    density: 'compact',
+  },
+  {
+    name: 'Saffron',
+    primary: '#c26a06',
+    radius: 12,
+    font: 'indic',
+    sidebar: 'brand',
+    mode: 'light',
+  },
+  { name: 'Midnight', primary: '#3b82f6', radius: 12, font: 'sans', sidebar: 'dark', mode: 'dark' },
+];
+/** Reads an image and scales it to at most 360×120, so the logo stays small in the definition. */
+async function shrinkLogo(file) {
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type))
+    throw new Error('Choose a PNG, JPEG or WebP image.');
+  if (file.size > 5_000_000) throw new Error('Choose an image under 5 MB.');
+  // Read as a data URL: the studio's content policy allows data: images but not blob: ones.
+  const url = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('This image could not be read.'));
+    reader.readAsDataURL(file);
+  });
+  const image = await new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('This image could not be read.'));
+    img.src = url;
+  });
+  const scale = Math.min(1, 360 / image.width, 120 / image.height),
+    canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+  let data = canvas.toDataURL('image/png');
+  if (data.length > 190_000) data = canvas.toDataURL('image/webp', 0.85);
+  if (data.length > 190_000) throw new Error('The logo is still too large after scaling.');
+  return data;
+}
 
 function toast(message, error = false) {
   const el = $('#toast');
@@ -305,9 +373,91 @@ function pageWorkflows() {
     state = m?.fields.find((f) => f.id === w?.field);
   return `${header('APPLICATION / LOGIC', 'Who reviews or approves the work?', 'Choose statuses and allowed moves. A missing Status field can be created here.', `<button class="primary" data-action="new-workflow">${icon('plus', 16)}New approval flow</button>`)}${!w ? empty('Turn a process into a workflow', 'Add a select field to a model, then connect its states with transitions.', 'new-workflow', 'Create workflow') : `<div class="workspace-grid"><aside class="list-panel"><div class="list-title">WORKFLOWS <span>${d.workflows.length}</span></div>${d.workflows.map((x) => `<button class="list-item ${x.id === w.id ? 'active' : ''}" data-select-workflow="${x.id}">${icon('flow', 17)}<span>${esc(x.name)}<small>${esc(modelName(x.model))}</small></span><span class="status-dot ${x.enabled ? 'on' : ''}"></span></button>`).join('')}</aside><section class="workflow-editor"><div class="panel"><div class="editor-heading"><div><h2>${esc(w.name)}</h2><p class="muted">${esc(m.name)} <span class="divider-dot">·</span> State field: ${esc(state.name)}</p></div><div class="inline-actions"><label class="switch-label"><input type="checkbox" data-enable-workflow="${w.id}" ${w.enabled ? 'checked' : ''}>Active</label><button class="icon-button" data-action="edit-workflow" aria-label="Edit approval flow">${icon('settings', 17)}</button></div></div><div class="flow-canvas"><div class="canvas-label">STATE MAP <span>Initial state: ${esc(w.initial)}</span></div><div class="state-track">${state.options.map((s, i) => `<div class="state-node ${s === w.initial ? 'initial' : ''}"><span>${s === w.initial ? '<i></i>' : icon('check', 12)}</span>${esc(s)}<small>${w.transitions.filter((t) => t.from === s).length} outgoing</small></div>${i < state.options.length - 1 ? '<div class="state-spacer">·</div>' : ''}`).join('')}</div><small class="canvas-note">State overview · Valid connections are defined in the transition rules below.</small></div></div><div class="panel transitions-panel"><div class="subheading"><div><h3>Allowed moves</h3><p class="muted">Each rule defines one permitted move between states.</p></div><button class="button small" data-action="new-transition">${icon('plus', 14)}Add allowed move</button></div>${w.transitions.length ? w.transitions.map((t) => `<button class="transition-row" data-edit-transition="${t.id}"><span class="transition-icon">${icon('flow', 18)}</span><span class="transition-copy"><strong>${esc(t.name)}</strong><small>${t.condition ? `${esc(m.fields.find((f) => f.id === t.condition.field)?.name)} ${esc(t.condition.operator)} ${esc(t.condition.value)}` : 'No condition · always available to allowed roles'}${t.action ? ' · sets ' + esc(m.fields.find((f) => f.id === t.action.field)?.name) : ''}</small></span><span class="transition-states">${badge(t.from)}${icon('arrow', 14)}${badge(t.to, 'green')}</span><span class="transition-roles">${t.roles.length} role${t.roles.length === 1 ? '' : 's'}</span>${icon('chevron', 15)}</button>`).join('') : '<p class="muted">No transitions yet. Add the first step in this process.</p>'}</div><div class="info-box">${icon('flow', 18)}<p>Transitions run atomically with record validation and an audit event. Users cannot change a workflow state through a regular form.</p></div></section></div>`}`;
 }
+const badgeColors = ['gray', 'green', 'blue', 'amber', 'red', 'purple', 'teal', 'pink'];
+/** List-screen options for one model: view, columns, order, filter, grouping, colours. */
+function screenForm(m) {
+  const s = m.screen,
+    opt = (value, label, current) =>
+      `<option value="${esc(value)}" ${value === (current ?? '') ? 'selected' : ''}>${esc(label)}</option>`,
+    fieldOptions = (types, current, none) =>
+      opt('', none, current) +
+      m.fields
+        .filter((f) => !types || types.includes(f.type))
+        .map((f) => opt(f.id, f.name, current))
+        .join(''),
+    selects = m.fields.filter((f) => f.type === 'select'),
+    coloured = m.fields.filter((f) => ['select', 'multiselect'].includes(f.type));
+  return `<form id="screen-form" class="panel"><h2>Model screens</h2><label>Model<select id="screen-model">${d.models.map((x) => `<option value="${x.id}" ${x.id === m.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label><label>Layout<select name="layout">${[
+    ['table', 'Data table'],
+    ['cards', 'Record cards'],
+    ['kanban', 'Kanban board'],
+    ['calendar', 'Calendar'],
+  ]
+    .map(([v, n]) => opt(v, n, s.layout))
+    .join(
+      '',
+    )}</select></label><label>Board columns from<select name="board">${fieldOptions(['select'], s.board, 'Choose a select field')}</select></label><label>Calendar date<select name="dateField">${fieldOptions(['date', 'datetime'], s.dateField, 'Choose a date field')}</select></label><div class="form-grid"><label>Open sorted by<select name="sortField">${fieldOptions(null, s.sort?.field, 'Newest first')}</select></label><label>Direction<select name="sortDirection">${opt('asc', 'Ascending (A–Z, 1–9)', s.sort?.direction || 'asc')}${opt('desc', 'Descending (Z–A, 9–1)', s.sort?.direction)}</select></label></div><label>Open filtered to<select name="filter">${opt('', 'All records', s.filter ? s.filter.field + '|' + s.filter.value : '')}${selects
+    .flatMap((f) =>
+      f.options.map((o) =>
+        opt(
+          f.id + '|' + o,
+          f.name + ': ' + o,
+          s.filter ? s.filter.field + '|' + s.filter.value : '',
+        ),
+      ),
+    )
+    .join(
+      '',
+    )}</select></label><label>Group table rows by<select name="groupBy">${fieldOptions(['select', 'relation', 'user', 'boolean', 'text'], s.groupBy, 'No grouping')}</select></label><label>Colour rows by<select name="rowColor">${fieldOptions(['select'], s.rowColor, 'No colour')}</select></label><label class="check-label"><input type="checkbox" name="totals" ${s.totals ? 'checked' : ''}> Show a total row for numbers and amounts</label><fieldset class="checkbox-list"><legend>Visible fields</legend>${m.fields.map((f) => `<label><input name="visible" type="checkbox" value="${f.id}" ${s.visible.includes(f.id) ? 'checked' : ''}>${esc(f.name)}</label>`).join('')}</fieldset>${
+    coloured.length
+      ? `<details class="option-colors"><summary>Badge colours</summary>${coloured
+          .map(
+            (f) =>
+              `<div><strong>${esc(f.name)}</strong>${f.options
+                .map(
+                  (o) =>
+                    `<label><span class="rt-badge c-${esc(f.optionColors?.[o] || 'gray')}" data-color-sample>${esc(o)}</span><select name="color:${esc(f.id)}:${esc(o)}" aria-label="${esc(f.name)} ${esc(o)} colour"><option value="">Automatic</option>${badgeColors.map((c) => `<option value="${c}" ${f.optionColors?.[o] === c ? 'selected' : ''}>${c[0].toUpperCase() + c.slice(1)}</option>`).join('')}</select></label>`,
+                )
+                .join('')}</div>`,
+          )
+          .join('')}</details>`
+      : ''
+  }<button class="button" type="submit">Save screen</button></form>`;
+}
 function pageDesigner() {
   const m = model();
-  return `${header('APPLICATION / EXPERIENCE', 'Make it feel like their software.', 'Set the brand, arrange the screens, and see the result.', `<button class="button" data-nav="preview">${icon('play', 15)}Full preview</button>`)}<div class="designer-grid"><section class="designer-controls"><form id="theme-form" class="panel"><div class="section-top"><h2>Brand & appearance</h2>${icon('design', 18)}</div><label>Application name<input name="name" required maxlength="120" value="${esc(d.name)}"></label><label>Brand color<div class="color-field"><input name="primary" type="color" value="${d.theme.primary}"><code>${d.theme.primary}</code></div></label><label>Navigation<select name="navigation"><option value="sidebar" ${d.theme.navigation === 'sidebar' ? 'selected' : ''}>Sidebar navigation</option><option value="top" ${d.theme.navigation === 'top' ? 'selected' : ''}>Top navigation</option></select></label><div class="form-grid"><label>Typeface<select name="font"><option value="sans" ${d.theme.font === 'sans' ? 'selected' : ''}>Modern sans</option><option value="serif" ${d.theme.font === 'serif' ? 'selected' : ''}>Classic serif</option></select></label><label>Density<select name="density"><option value="comfortable" ${d.theme.density === 'comfortable' ? 'selected' : ''}>Comfortable</option><option value="compact" ${d.theme.density === 'compact' ? 'selected' : ''}>Compact</option></select></label></div><label>Corner radius <output>${d.theme.radius}px</output><input type="range" name="radius" min="0" max="24" value="${d.theme.radius}"></label><button class="primary" type="submit">Save appearance ${icon('check', 15)}</button></form>${m ? `<form id="screen-form" class="panel"><h2>Model screens</h2><label>Model<select id="screen-model">${d.models.map((x) => `<option value="${x.id}" ${x.id === m.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label><label>Layout<select name="layout"><option value="table" ${m.screen.layout === 'table' ? 'selected' : ''}>Data table</option><option value="cards" ${m.screen.layout === 'cards' ? 'selected' : ''}>Record cards</option></select></label><fieldset class="checkbox-list"><legend>Visible fields</legend>${m.fields.map((f) => `<label><input name="visible" type="checkbox" value="${f.id}" ${m.screen.visible.includes(f.id) ? 'checked' : ''}>${esc(f.name)}</label>`).join('')}</fieldset><button class="button" type="submit">Save screen</button></form>` : ''}</section><section class="designer-preview"><div class="preview-browser"><span></span><span></span><span></span><div>${esc(d.name)} / live preview</div>${badge('Saved definition', 'green')}</div><div id="client-mount"></div><p class="muted preview-help">This is a working app preview. Record changes here are saved to this workspace.</p></section></div>`;
+  return `${header('APPLICATION / EXPERIENCE', 'Make it feel like their software.', 'Set the brand, arrange the screens, and see the result.', `<button class="button" data-nav="preview">${icon('play', 15)}Full preview</button>`)}<div class="designer-grid"><section class="designer-controls"><form id="theme-form" class="panel"><div class="section-top"><h2>Brand & appearance</h2>${icon('design', 18)}</div><div class="theme-presets" role="group" aria-label="Ready-made themes">${themePresets.map((p, i) => `<button type="button" class="theme-preset" data-theme-preset="${i}" style="--preset:${p.primary}" title="${esc(p.name)}"><span></span>${esc(p.name)}</button>`).join('')}</div><label>Application name<input name="name" required maxlength="120" value="${esc(d.name)}"></label><label>Tagline under the name<input name="tagline" maxlength="120" placeholder="Your business workspace" value="${esc(d.theme.tagline || '')}"></label><div class="logo-field"><span class="logo-preview" data-logo-preview>${d.theme.logo ? `<img src="${d.theme.logo}" alt="Current logo">` : esc(d.name.slice(0, 1))}</span><div><label class="button small">Upload logo<input type="file" accept="image/png,image/jpeg,image/webp" data-logo-file hidden></label>${d.theme.logo ? '<button type="button" class="text-button" data-logo-remove>Remove logo</button>' : ''}<small>PNG, JPEG or WebP. Large images are scaled down.</small></div><input type="hidden" name="logo" value="${esc(d.theme.logo || '')}"></div><label>Brand color<div class="color-field"><input name="primary" type="color" value="${d.theme.primary}"><code>${d.theme.primary}</code></div></label><div class="form-grid"><label>Colour mode<select name="mode">${[
+    ['light', 'Light'],
+    ['dark', 'Dark'],
+    ['auto', 'Follow the device'],
+  ]
+    .map(
+      ([v, n]) =>
+        `<option value="${v}" ${(d.theme.mode || 'light') === v ? 'selected' : ''}>${n}</option>`,
+    )
+    .join('')}</select></label><label>Side menu<select name="sidebar">${[
+    ['light', 'Light'],
+    ['dark', 'Dark'],
+    ['brand', 'Brand colour'],
+  ]
+    .map(
+      ([v, n]) =>
+        `<option value="${v}" ${(d.theme.sidebar || 'light') === v ? 'selected' : ''}>${n}</option>`,
+    )
+    .join(
+      '',
+    )}</select></label></div><label>Navigation<select name="navigation"><option value="sidebar" ${d.theme.navigation === 'sidebar' ? 'selected' : ''}>Sidebar navigation</option><option value="top" ${d.theme.navigation === 'top' ? 'selected' : ''}>Top navigation</option></select></label><div class="form-grid"><label>Typeface<select name="font">${[
+    ['sans', 'Modern sans'],
+    ['serif', 'Classic serif'],
+    ['indic', 'Gujarati & Hindi friendly'],
+    ['rounded', 'Friendly rounded'],
+    ['geometric', 'Geometric'],
+    ['mono', 'Technical mono'],
+  ]
+    .map(([v, n]) => `<option value="${v}" ${d.theme.font === v ? 'selected' : ''}>${n}</option>`)
+    .join(
+      '',
+    )}</select></label><label>Density<select name="density"><option value="comfortable" ${d.theme.density === 'comfortable' ? 'selected' : ''}>Comfortable</option><option value="compact" ${d.theme.density === 'compact' ? 'selected' : ''}>Compact</option></select></label></div><label>Corner radius <output>${d.theme.radius}px</output><input type="range" name="radius" min="0" max="24" value="${d.theme.radius}"></label><label>Sign-in page message (exported app)<textarea name="loginMessage" maxlength="300" rows="2" placeholder="Welcome to your ${esc(d.name)} workspace.">${esc(d.theme.loginMessage || '')}</textarea></label><button class="primary" type="submit">Save appearance ${icon('check', 15)}</button></form>${m ? screenForm(m) : ''}</section><section class="designer-preview"><div class="preview-browser"><span></span><span></span><span></span><div>${esc(d.name)} / live preview</div>${badge('Saved definition', 'green')}</div><div id="client-mount"></div><p class="muted preview-help">This is a working app preview. Record changes here are saved to this workspace.</p></section></div>`;
 }
 function pageRoles() {
   return `${header('APPLICATION / PERMISSIONS', 'The right access. For each person.', 'Set model permissions, then test them in the client preview.', `<button class="primary" data-action="new-role">${icon('plus', 16)}Add role</button>`)}<div class="warning-note">${icon('users', 19)}<div><strong>Accounts and client memberships are enforced.</strong><p>People sign in with individual accounts. Assign each person to this client workspace below. Owner preview can simulate a role without changing their membership.</p></div></div><div class="roles-grid">${d.roles.map((role) => `<article class="panel role-panel"><div class="section-top"><div class="role-title"><span class="model-avatar">${icon('users', 20)}</span><div><h2>${esc(role.name)}</h2><code>${role.id}</code></div></div>${role.id === 'admin' ? badge('Client admin', 'green') : ''}</div><div class="table-wrap"><table class="permissions-table"><thead><tr><th>MODEL</th>${['read', 'create', 'update', 'delete'].map((p) => `<th>${p.toUpperCase()}</th>`).join('')}<th>RECORDS</th><th>FIELDS</th></tr></thead><tbody>${d.models.map((m) => `<tr><td>${esc(m.name)}</td>${['read', 'create', 'update', 'delete'].map((p) => `<td><input type="checkbox" aria-label="${esc(role.name)} ${p} ${esc(m.name)}" data-permission="${p}" data-role="${role.id}" data-permission-model="${m.id}" ${role.permissions.find((x) => x.model === m.id)?.[p] ? 'checked' : ''}></td>`).join('')}<td>${scopePicker(role, m)}</td><td>${fieldAccessButton(role, m)}</td></tr>`).join('')}</tbody></table></div><p class="role-note">Missing permissions default to deny. Workflow actions also check their allowed roles.</p></article>`).join('')}</div>`;
@@ -580,12 +730,18 @@ function render() {
       const f = new FormData(e.target);
       await save((n) => {
         n.name = f.get('name').trim();
+        const optional = (key) => String(f.get(key) || '').trim();
         n.theme = {
           primary: f.get('primary'),
           radius: Number(f.get('radius')),
           font: f.get('font'),
           density: f.get('density'),
           navigation: f.get('navigation'),
+          mode: f.get('mode'),
+          sidebar: f.get('sidebar'),
+          ...(optional('logo') ? { logo: optional('logo') } : {}),
+          ...(optional('tagline') ? { tagline: optional('tagline') } : {}),
+          ...(optional('loginMessage') ? { loginMessage: optional('loginMessage') } : {}),
         };
       });
       render();
@@ -594,23 +750,76 @@ function render() {
       ($('#theme-form .color-field code').textContent = e.target.value);
     $('#theme-form input[type="range"]').oninput = (e) =>
       ($('#theme-form output').textContent = e.target.value + 'px');
+    const form = $('#theme-form');
+    form.querySelectorAll('[data-theme-preset]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          const p = themePresets[Number(b.dataset.themePreset)];
+          for (const key of ['primary', 'font', 'density', 'mode', 'sidebar', 'navigation'])
+            if (p[key]) form.elements[key].value = p[key];
+          form.elements.radius.value = p.radius;
+          form.querySelector('output').textContent = p.radius + 'px';
+          form.querySelector('.color-field code').textContent = p.primary;
+          toast(`${p.name} applied to the form. Save appearance to keep it.`);
+        }),
+    );
+    form.querySelector('[data-logo-file]').onchange = safe(async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const logo = await shrinkLogo(file);
+      form.elements.logo.value = logo;
+      form.querySelector('[data-logo-preview]').innerHTML = `<img src="${logo}" alt="New logo">`;
+      toast('Logo ready. Save appearance to keep it.');
+    });
+    form.querySelector('[data-logo-remove]')?.addEventListener('click', () => {
+      form.elements.logo.value = '';
+      form.querySelector('[data-logo-preview]').textContent = d.name.slice(0, 1);
+    });
   }
   if ($('#screen-model'))
     $('#screen-model').onchange = (e) => {
       modelId = e.target.value;
       render();
     };
+  $('#screen-form')
+    ?.querySelectorAll('.option-colors select')
+    .forEach(
+      (select) =>
+        (select.onchange = () =>
+          (select.previousElementSibling.className = `rt-badge c-${select.value || 'gray'}`)),
+    );
   if ($('#screen-form'))
     $('#screen-form').onsubmit = safe(async (e) => {
       e.preventDefault();
       const f = new FormData(e.target);
-      await save(
-        (n) =>
-          (n.models.find((m) => m.id === model().id).screen = {
+      const pick = (key) => f.get(key) || undefined,
+        [filterField, filterValue] = String(f.get('filter') || '').split('|');
+      await save((n) => {
+        const target = n.models.find((m) => m.id === model().id);
+        target.screen = Object.fromEntries(
+          Object.entries({
             layout: f.get('layout'),
             visible: f.getAll('visible'),
-          }),
-      );
+            board: pick('board'),
+            dateField: pick('dateField'),
+            sort: pick('sortField')
+              ? { field: f.get('sortField'), direction: f.get('sortDirection') }
+              : undefined,
+            filter: filterField ? { field: filterField, value: filterValue } : undefined,
+            groupBy: pick('groupBy'),
+            rowColor: pick('rowColor'),
+            totals: f.has('totals') || undefined,
+          }).filter(([, v]) => v !== undefined),
+        );
+        for (const field of target.fields) {
+          if (!['select', 'multiselect'].includes(field.type)) continue;
+          const colors = Object.fromEntries(
+            field.options.map((o) => [o, f.get(`color:${field.id}:${o}`)]).filter(([, c]) => c),
+          );
+          if (Object.keys(colors).length) field.optionColors = colors;
+          else delete field.optionColors;
+        }
+      });
       render();
     });
 }
@@ -788,6 +997,15 @@ function fieldDialog(id) {
           .map((s) => s.trim())
           .filter(Boolean);
       if (field.type === 'relation') field.relation = data.get('relation');
+      // Keep the colours of options that still exist (and the other new field settings).
+      if (f?.optionColors && field.options) {
+        const kept = Object.fromEntries(
+          Object.entries(f.optionColors).filter(([o]) => field.options.includes(o)),
+        );
+        if (Object.keys(kept).length) field.optionColors = kept;
+      }
+      for (const key of ['help', 'placeholder', 'defaultValue', 'width'])
+        if (f && f[key] !== undefined && f.type === field.type) field[key] = f[key];
       const formula = readCalculation();
       if (formula) field.formula = formula;
       if (f?.showWhen) field.showWhen = structuredClone(f.showWhen);
@@ -800,6 +1018,20 @@ function fieldDialog(id) {
       await save((n) => {
         const target = n.models.find((x) => x.id === m.id);
         if (f) target.fields = target.fields.map((x) => (x.id === f.id ? field : x));
+        // A screen setting that pointed at this field or a removed option falls back safely.
+        const sc = target.screen,
+          usable = (id, types) =>
+            target.fields.some((x) => x.id === id && (!types || types.includes(x.type)));
+        if (sc.board && !usable(sc.board, ['select'])) delete sc.board;
+        if (sc.dateField && !usable(sc.dateField, ['date', 'datetime'])) delete sc.dateField;
+        if (sc.rowColor && !usable(sc.rowColor, ['select'])) delete sc.rowColor;
+        if (
+          sc.filter &&
+          !target.fields.find((x) => x.id === sc.filter.field)?.options?.includes(sc.filter.value)
+        )
+          delete sc.filter;
+        if ((sc.layout === 'kanban' && !sc.board) || (sc.layout === 'calendar' && !sc.dateField))
+          sc.layout = 'table';
         else {
           target.fields.push(field);
           target.screen.visible.push(field.id);
@@ -828,6 +1060,16 @@ function fieldDialog(id) {
         target.fields = target.fields.filter((x) => x.id !== f.id);
         target.screen.visible = target.screen.visible.filter((x) => x !== f.id);
         if (target.form) target.form.order = target.form.order.filter((id) => id !== f.id);
+        for (const key of ['board', 'dateField', 'groupBy', 'rowColor'])
+          if (target.screen[key] === f.id) delete target.screen[key];
+        if (target.screen.sort?.field === f.id) delete target.screen.sort;
+        if (target.screen.filter?.field === f.id) delete target.screen.filter;
+        if (
+          ['kanban', 'calendar'].includes(target.screen.layout) &&
+          !target.screen.board &&
+          !target.screen.dateField
+        )
+          target.screen.layout = 'table';
         for (const r of n.roles)
           for (const p of r.permissions)
             if (p.model === m.id && p.fields) {

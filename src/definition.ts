@@ -1,7 +1,7 @@
 import { validateCondition } from './predicates.ts';
 import { validateExperience } from './experience-schema.ts';
 import { validateModules } from './modules.ts';
-import type { Definition, Field } from './types.ts';
+import type { Definition, Field, Model } from './types.ts';
 import { validators } from './validators.ts';
 import { validateRollups } from './rollups.ts';
 import { validateRecordPolicies } from './record-policies.ts';
@@ -28,6 +28,70 @@ function uniqueIds(items: { id: string }[], label: string) {
     ids.add(item.id);
   }
 }
+/** A small raster logo as a data URL; the bytes must really be PNG, JPEG or WebP (never SVG). */
+export function isLogo(value: unknown) {
+  if (typeof value !== 'string' || value.length > 200_000) return false;
+  const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  if (!match) return false;
+  const bytes = Buffer.from(match[2], 'base64');
+  if (bytes.length > 150_000) return false;
+  return match[1] === 'png'
+    ? bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    : match[1] === 'jpeg'
+      ? bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+      : bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP';
+}
+const badgeColors = ['gray', 'green', 'blue', 'amber', 'red', 'purple', 'teal', 'pink'];
+/** List-screen options: kanban columns, calendar dates, default order and filter, grouping. */
+function validateScreen(m: Model) {
+  const s = m.screen,
+    field = (id: unknown, types?: string[]) =>
+      m.fields.find((f) => f.id === id && (!types || types.includes(f.type)));
+  assert(
+    s.board === undefined || field(s.board, ['select']),
+    `${m.name}: the board needs a select field for its columns.`,
+  );
+  assert(
+    s.layout !== 'kanban' || s.board !== undefined,
+    `${m.name}: choose the board's column field.`,
+  );
+  assert(
+    s.dateField === undefined || field(s.dateField, ['date', 'datetime']),
+    `${m.name}: the calendar needs a date field.`,
+  );
+  assert(
+    s.layout !== 'calendar' || s.dateField !== undefined,
+    `${m.name}: choose the calendar's date field.`,
+  );
+  assert(
+    s.sort === undefined || (!!field(s.sort.field) && ['asc', 'desc'].includes(s.sort.direction)),
+    `${m.name}: invalid default order.`,
+  );
+  assert(
+    s.filter === undefined ||
+      !!field(s.filter.field, ['select'])?.options?.includes(s.filter.value),
+    `${m.name}: the default filter needs a select field and one of its options.`,
+  );
+  assert(
+    s.groupBy === undefined || field(s.groupBy, ['select', 'relation', 'user', 'boolean', 'text']),
+    `${m.name}: invalid grouping field.`,
+  );
+  assert(s.totals === undefined || typeof s.totals === 'boolean', `${m.name}: invalid totals.`);
+  assert(
+    s.rowColor === undefined || field(s.rowColor, ['select']),
+    `${m.name}: row colours come from a select field.`,
+  );
+  for (const f of m.fields)
+    if (f.optionColors !== undefined)
+      assert(
+        ['select', 'multiselect'].includes(f.type) &&
+          typeof f.optionColors === 'object' &&
+          Object.entries(f.optionColors).every(
+            ([option, color]) => f.options?.includes(option) && badgeColors.includes(color),
+          ),
+        `${f.name}: invalid option colours.`,
+      );
+}
 export function validateDefinition(input: unknown): Definition {
   assert(input && typeof input === 'object', 'Application definition is required.');
   const d = input as Definition;
@@ -45,10 +109,17 @@ export function validateDefinition(input: unknown): Definition {
       d.theme.radius >= 0 &&
       d.theme.radius <= 24 &&
       ['comfortable', 'compact'].includes(d.theme.density) &&
-      ['sans', 'serif'].includes(d.theme.font) &&
-      ['sidebar', 'top'].includes(d.theme.navigation),
+      ['sans', 'serif', 'indic', 'rounded', 'geometric', 'mono'].includes(d.theme.font) &&
+      ['sidebar', 'top'].includes(d.theme.navigation) &&
+      (d.theme.mode === undefined || ['light', 'dark', 'auto'].includes(d.theme.mode)) &&
+      (d.theme.sidebar === undefined || ['light', 'dark', 'brand'].includes(d.theme.sidebar)) &&
+      (d.theme.tagline === undefined || bounded(d.theme.tagline, 120)) &&
+      (d.theme.loginMessage === undefined ||
+        (typeof d.theme.loginMessage === 'string' && d.theme.loginMessage.length <= 300)),
     'Invalid theme.',
   );
+  if (d.theme.logo !== undefined)
+    assert(isLogo(d.theme.logo), 'The logo must be a PNG, JPEG or WebP image of at most 150 KB.');
   uniqueIds(d.models, 'models');
   uniqueIds(d.roles, 'roles');
   uniqueIds(d.workflows, 'workflows');
@@ -100,13 +171,14 @@ export function validateDefinition(input: unknown): Definition {
     validateFormulas(m);
     assert(
       m.screen &&
-        ['table', 'cards'].includes(m.screen.layout) &&
+        ['table', 'cards', 'kanban', 'calendar'].includes(m.screen.layout) &&
         Array.isArray(m.screen.visible) &&
         m.screen.visible.length > 0 &&
         new Set(m.screen.visible).size === m.screen.visible.length &&
         m.screen.visible.every((id) => m.fields.some((f) => f.id === id)),
       `${m.name} needs valid visible fields.`,
     );
+    validateScreen(m);
   }
   for (const role of d.roles) {
     assert(

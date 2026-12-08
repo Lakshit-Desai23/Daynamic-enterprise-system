@@ -12,7 +12,7 @@
   padding: 0;
   border: 1px solid var(--form-border);
   border-radius: 18px;
-  background: #fff;
+  background: var(--rt-surface, #fff);
   color: var(--form-ink);
   box-shadow: 0 28px 90px #163a2930;
   overflow: auto;
@@ -47,8 +47,8 @@
   z-index: 2;
   margin: 0;
   padding: 23px 26px;
-  border-bottom: 1px solid #e2ebe4;
-  background: #f3f8f4;
+  border-bottom: 1px solid var(--rt-border, #e2ebe4);
+  background: var(--rt-soft, #f3f8f4);
 }
 :is(.feature-dialog, .account-dialog) > form > h2 {
   margin: 0 0 24px;
@@ -115,7 +115,7 @@
   font-size: 12px;
   font-weight: 600;
   line-height: 1.5;
-  color: #496252;
+  color: var(--rt-text, #496252);
   min-width: 0;
 }
 :is(#modal, .feature-dialog, .account-dialog) :is(.dialog-body, [data-body], .modal-fields) label {
@@ -140,10 +140,10 @@
   max-width: 100%;
   min-width: 0;
   min-height: 43px;
-  border: 1px solid #cfddd3;
+  border: 1px solid var(--rt-border, #cfddd3);
   border-radius: 9px;
-  background: #fbfdfb;
-  color: #263e32;
+  background: var(--rt-surface, #fbfdfb);
+  color: var(--rt-text, #263e32);
   padding: 10px 12px;
   font:
     400 13px 'Segoe UI',
@@ -187,8 +187,8 @@
   box-shadow: 0 0 0 4px #176b520c;
 }
 :is(#modal, .feature-dialog, .account-dialog, .rt-dialog) :is(input, select, textarea):disabled {
-  background: #eff3ef;
-  color: #738378;
+  background: var(--rt-soft, #eff3ef);
+  color: var(--rt-muted, #738378);
   cursor: not-allowed;
 }
 :is(#modal, .feature-dialog, .account-dialog) :is(.feature-check, .check-label) {
@@ -307,8 +307,8 @@
   gap: 10px;
   margin: 0;
   padding: 17px 26px;
-  border-top: 1px solid #e2ebe4;
-  background: #f8fbf8;
+  border-top: 1px solid var(--rt-border, #e2ebe4);
+  background: var(--rt-soft, #f8fbf8);
 }
 :is(.feature-dialog, .account-dialog) form > footer button[type='submit'] {
   min-width: 110px;
@@ -367,8 +367,8 @@
 }
 .client-report .report-controls {
   padding: 20px;
-  background: #f7faf7;
-  border: 1px solid #dfe8e1;
+  background: var(--rt-soft, #f7faf7);
+  border: 1px solid var(--rt-border, #dfe8e1);
   border-radius: 12px;
   gap: 16px;
 }
@@ -391,14 +391,14 @@
 .rt-dialog .rt-related,
 .rt-dialog .rt-files {
   padding: 22px 26px;
-  background: #fbfdfb;
+  background: var(--rt-surface, #fbfdfb);
 }
 .rt-dialog .rt-related button,
 .rt-dialog .rt-files button {
   min-height: 36px;
-  border: 1px solid #d5e2d9;
+  border: 1px solid var(--rt-border, #d5e2d9);
   border-radius: 8px;
-  background: #fff;
+  background: var(--rt-surface, #fff);
   padding: 8px 12px;
   color: var(--client-primary, #176b52);
   cursor: pointer;

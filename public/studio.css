@@ -3165,3 +3165,105 @@ button svg {
 .backup-list small {
   color: #7b8a7f;
 }
+
+.theme-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 14px;
+}
+.theme-preset {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border: 1px solid #dfe8e1;
+  border-radius: 99px;
+  background: #fff;
+  font:
+    600 12px 'Segoe UI',
+    system-ui,
+    sans-serif;
+  color: #36523f;
+  cursor: pointer;
+}
+.theme-preset span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--preset);
+}
+.logo-field {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 10px 0;
+}
+.logo-field > div {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+.logo-field small {
+  color: #7b8a7f;
+  font-size: 11px;
+}
+.logo-preview {
+  display: grid;
+  place-items: center;
+  min-width: 52px;
+  height: 52px;
+  padding: 4px;
+  border: 1px solid #dfe8e1;
+  border-radius: 10px;
+  background: #fff;
+  font:
+    700 20px 'Segoe UI',
+    system-ui,
+    sans-serif;
+  color: #176b52;
+}
+.logo-preview img {
+  max-height: 44px;
+  max-width: 130px;
+  object-fit: contain;
+}
+
+.option-colors {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid #dfe8e1;
+  border-radius: 10px;
+}
+.option-colors summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+}
+.option-colors[open] summary {
+  margin-bottom: 8px;
+}
+.option-colors > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+}
+.option-colors strong {
+  width: 100%;
+  font-size: 12px;
+}
+.option-colors label {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 6px;
+}
+.option-colors select {
+  width: auto !important;
+  min-height: 30px !important;
+  padding: 3px 6px !important;
+  font-size: 12px;
+}

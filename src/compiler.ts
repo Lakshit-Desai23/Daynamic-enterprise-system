@@ -3,7 +3,7 @@ import { pruneExperience } from './experience-schema.ts';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { validateDefinition } from './definition.ts';
+import { isLogo, validateDefinition } from './definition.ts';
 import { assert } from './errors.ts';
 import type { Definition } from './types.ts';
 const root = new URL('../', import.meta.url);
@@ -218,7 +218,7 @@ export async function compile(input: Definition, selected: string[]) {
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
   );
   files['public/index.html'] =
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapedName}</title><link rel="stylesheet" href="/runtime.css"><link rel="stylesheet" href="/app-experience.css"><link rel="stylesheet" href="/auth.css"></head><body><div id="runtime"></div><script type="module" src="/client.js"></script></body></html>`;
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapedName}</title>${isLogo(p.definition.theme.logo) ? `<link rel="icon" href="${p.definition.theme.logo}">` : ''}<link rel="stylesheet" href="/runtime.css"><link rel="stylesheet" href="/app-experience.css"><link rel="stylesheet" href="/auth.css"></head><body><div id="runtime"></div><script type="module" src="/client.js"></script></body></html>`;
   files['public/index.html'] = files['public/index.html'].replace(
     '</head>',
     '<link rel="stylesheet" href="/reports.css">' +
@@ -226,7 +226,20 @@ export async function compile(input: Definition, selected: string[]) {
       '<link rel="stylesheet" href="/forms.css"></head>',
   );
   files['public/client.js'] =
-    `import { mountRuntime,request } from './runtime.js';\nimport { ensureAuthenticated,sessionControls,currentUser } from './auth.js';\nimport { mountMembers } from './members.js';\nawait ensureAuthenticated();\nsessionControls(document.body);\nconst definition=await request('/api/definition');\nmountRuntime(document.querySelector('#runtime'),definition,'/api');\nif(currentUser.memberships[definition.id]==='admin'){const section=document.createElement('section');section.style.padding='25px';document.body.append(section);await mountMembers(section,'/api',definition.roles); }\n`;
+    `import { mountRuntime,request } from './runtime.js';\nimport { ensureAuthenticated,sessionControls,currentUser } from './auth.js';\nimport { mountMembers } from './members.js';\nawait ensureAuthenticated(${JSON.stringify(
+      {
+        name: p.definition.name,
+        primary: p.definition.theme.primary,
+        ...(isLogo(p.definition.theme.logo) ? { logo: p.definition.theme.logo } : {}),
+        ...(p.definition.theme.tagline ? { tagline: p.definition.theme.tagline } : {}),
+        ...(p.definition.theme.loginMessage
+          ? { loginMessage: p.definition.theme.loginMessage }
+          : {}),
+      },
+    ).replaceAll(
+      '<',
+      '\\u003c',
+    )});\nsessionControls(document.body);\nconst definition=await request('/api/definition');\nmountRuntime(document.querySelector('#runtime'),definition,'/api');\nif(currentUser.memberships[definition.id]==='admin'){const section=document.createElement('section');section.style.padding='25px';document.body.append(section);await mountMembers(section,'/api',definition.roles); }\n`;
   if (hasAutomations) {
     files['public/client.js'] =
       `import {mountJobs,showRunDialog${hasEmail ? ',mountEmailOutbox' : ''}${hasNotifications ? ',mountInbox' : ''}${hasWhatsApp ? ',mountConnector' : ''}} from './automation-runtime.js';\n` +
