@@ -1465,27 +1465,35 @@ function renderEmptyStudio() {
 
 async function mountPortal() {
   await refreshApps();
-  document.querySelector('#studio').innerHTML =
-    '<main class="portal-shell"><header class="portal-heading"><strong>Your client workspaces</strong><select aria-label="Client workspace"></select></header><div id="portal-runtime"></div><section id="portal-inbox"></section></main>';
-  sessionControls(document.body);
-  const select = document.querySelector('.portal-heading select');
-  select.innerHTML = apps.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
+  document.querySelector('#studio').innerHTML = '<div id="portal-runtime"></div>';
+  const target = document.querySelector('#portal-runtime');
   if (!apps.length) {
-    document.querySelector('#portal-runtime').innerHTML =
-      '<p>No workspace access is assigned. Ask your studio owner to add you.</p>';
+    sessionControls(document.body);
+    target.innerHTML =
+      '<p class="portal-empty">No workspace access is assigned. Ask your studio owner to add you.</p>';
     return;
   }
+  document.body.classList.add('rt-standalone-body');
   let dispose;
-  const show = async () => {
+  // One client app at a time, in the same full-window shell as an exported app.
+  const show = async (id) => {
     dispose?.();
-    const definition = await request(`/api/apps/${select.value}/definition`);
-    dispose = mountRuntime(
-      document.querySelector('#portal-runtime'),
-      definition,
-      `/api/apps/${select.value}`,
-    );
-    await mountInbox(document.querySelector('#portal-inbox'), `/api/apps/${select.value}`);
+    localStorage.setItem('forma.portal', id);
+    const definition = await request(`/api/apps/${id}/definition`),
+      base = `/api/apps/${id}`;
+    dispose = mountRuntime(target, definition, base, {
+      standalone: true,
+      account: true,
+      extras: [
+        { id: 'inbox', name: 'Notifications', icon: 'bell', mount: (el) => mountInbox(el, base) },
+      ],
+      workspaces: {
+        apps: apps.map((a) => ({ id: a.id, name: a.name })),
+        current: id,
+        onSwitch: safe(show),
+      },
+    });
   };
-  select.onchange = safe(show);
-  await show();
+  const remembered = localStorage.getItem('forma.portal');
+  await show(apps.some((a) => a.id === remembered) ? remembered : apps[0].id);
 }

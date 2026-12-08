@@ -227,32 +227,59 @@ export async function compile(input: Definition, selected: string[]) {
       (hasAutomations ? '<link rel="stylesheet" href="/features.css">' : '') +
       '<link rel="stylesheet" href="/forms.css"></head>',
   );
-  files['public/client.js'] =
-    `import { mountRuntime,request } from './runtime.js';\nimport { ensureAuthenticated,sessionControls,currentUser } from './auth.js';\nimport { mountMembers } from './members.js';\nawait ensureAuthenticated(${JSON.stringify(
-      {
-        name: p.definition.name,
-        primary: p.definition.theme.primary,
-        ...(isLogo(p.definition.theme.logo) ? { logo: p.definition.theme.logo } : {}),
-        ...(p.definition.theme.tagline ? { tagline: p.definition.theme.tagline } : {}),
-        ...(p.definition.theme.loginMessage
-          ? { loginMessage: p.definition.theme.loginMessage }
-          : {}),
-      },
-    ).replaceAll(
-      '<',
-      '\\u003c',
-    )});\nsessionControls(document.body);\nconst definition=await request('/api/definition');\nmountRuntime(document.querySelector('#runtime'),definition,'/api');\nif(currentUser.memberships[definition.id]==='admin'){const section=document.createElement('section');section.style.padding='25px';document.body.append(section);await mountMembers(section,'/api',definition.roles); }\n`;
-  if (hasAutomations) {
-    files['public/client.js'] =
-      `import {mountJobs,showRunDialog${hasEmail ? ',mountEmailOutbox' : ''}${hasNotifications ? ',mountInbox' : ''}${hasWhatsApp ? ',mountConnector' : ''}} from './automation-runtime.js';\n` +
-      files['public/client.js'];
-    files['public/client.js'] +=
-      `const section=()=>{const element=document.createElement('section');element.style.margin='24px';document.body.append(element);return element;};\n${hasNotifications ? "await mountInbox(section(),'/api');" : ''}\nif(currentUser.memberships[definition.id]==='admin'){const jobs=section();await mountJobs(jobs,definition,'/api');${hasEmail ? "await mountEmailOutbox(section(),definition,'/api');" : ''}${hasWhatsApp ? "await mountConnector(section(),'/api');" : ''}}\n`;
-  }
-  files['public/client.js'] =
-    `import {mountReports} from './reports.js';\n` +
-    files['public/client.js'] +
-    `const reportRoot=document.createElement('section');document.body.append(reportRoot);const role=currentUser.memberships[definition.id],visibleModels=definition.models.filter(m=>definition.roles.find(r=>r.id===role)?.permissions.some(p=>p.model===m.id&&p.read));if(visibleModels.length)mountReports(reportRoot,{...definition,models:visibleModels},'/api');\n`;
+  // The exported app is one full-window shell: team, notifications, automation runs, the
+  // email outbox, the WhatsApp connector and reports are pages of its side menu.
+  const branding = JSON.stringify({
+    name: p.definition.name,
+    primary: p.definition.theme.primary,
+    ...(isLogo(p.definition.theme.logo) ? { logo: p.definition.theme.logo } : {}),
+    ...(p.definition.theme.tagline ? { tagline: p.definition.theme.tagline } : {}),
+    ...(p.definition.theme.loginMessage ? { loginMessage: p.definition.theme.loginMessage } : {}),
+  }).replaceAll('<', '\\u003c');
+  const automationImports = [
+    'mountJobs',
+    ...(hasEmail ? ['mountEmailOutbox'] : []),
+    ...(hasNotifications ? ['mountInbox'] : []),
+    ...(hasWhatsApp ? ['mountConnector'] : []),
+  ];
+  files['public/client.js'] = [
+    "import { mountRuntime,request } from './runtime.js';",
+    "import { ensureAuthenticated,currentUser } from './auth.js';",
+    "import { mountMembers } from './members.js';",
+    "import { mountReports } from './reports.js';",
+    ...(hasAutomations
+      ? [`import { ${automationImports.join(',')} } from './automation-runtime.js';`]
+      : []),
+    `await ensureAuthenticated(${branding});`,
+    "const definition=await request('/api/definition');",
+    "const role=currentUser.memberships[definition.id],admin=role==='admin',extras=[];",
+    ...(hasNotifications
+      ? [
+          "extras.push({id:'inbox',name:'Notifications',icon:'bell',mount:(el)=>mountInbox(el,'/api')});",
+        ]
+      : []),
+    'const visibleModels=definition.models.filter(m=>definition.roles.find(r=>r.id===role)?.permissions.some(p=>p.model===m.id&&p.read));',
+    "if(visibleModels.length)extras.push({id:'reports',name:'Reports',icon:'chart',mount:(el)=>{el.innerHTML='<div class=\"rt-title\"><div><h1>Reports</h1><p>Count, total or average your records and group them by any field.</p></div></div><section></section>';mountReports(el.lastChild,{...definition,models:visibleModels},'/api');}});",
+    "if(admin)extras.push({id:'team',name:'Team',icon:'people',mount:(el)=>mountMembers(el,'/api',definition.roles)});",
+    ...(hasAutomations
+      ? [
+          "if(admin)extras.push({id:'automations',name:'Automation runs',icon:'clock',mount:(el)=>mountJobs(el,definition,'/api')});",
+        ]
+      : []),
+    ...(hasEmail
+      ? [
+          "if(admin)extras.push({id:'email',name:'Email outbox',icon:'mail',mount:(el)=>mountEmailOutbox(el,definition,'/api')});",
+        ]
+      : []),
+    ...(hasWhatsApp
+      ? [
+          "if(admin)extras.push({id:'whatsapp',name:'WhatsApp',icon:'phone',mount:(el)=>mountConnector(el,'/api')});",
+        ]
+      : []),
+    "document.body.classList.add('rt-standalone-body');",
+    "mountRuntime(document.querySelector('#runtime'),definition,'/api',{extras,account:true,standalone:true});",
+    '',
+  ].join('\n');
   files['package.json'] = JSON.stringify(
     {
       name: 'forma-client-app',

@@ -7,7 +7,7 @@ import {
   printRecord,
 } from './app-experience.js';
 import { printDocument } from './documents.js';
-import { authFetch, currentUser } from './auth.js';
+import { authFetch, currentUser, sessionControls } from './auth.js';
 export const esc = (value) =>
   String(value ?? '').replace(
     /[&<>"']/g,
@@ -46,8 +46,32 @@ const iconPaths = {
   file: 'M6 2h9l4 4v16H6z M14 2v5h5',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18 M12 7v5l3 2',
   check: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18 M8 12l3 3 5-6',
+  bell: 'M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9 M10.3 21a1.9 1.9 0 0 0 3.4 0',
+  mail: 'M3 5h18v14H3z M3 6l9 7 9-7',
+  settings:
+    'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15.6H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 9 4.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+  menu: 'M3 6h18 M3 12h18 M3 18h18',
 };
 export const menuIcons = Object.keys(iconPaths);
+/** A fitting icon for a form that has none chosen, from words in its name. */
+const iconWords = [
+  [/payment|payroll|salary|expense|fee|account|ledger/i, 'money'],
+  [/visit|leave|holiday|event|calendar|booking|appointment|schedule/i, 'calendar'],
+  [/project|site|building|propert/i, 'building'],
+  [/unit|flat|house|home/i, 'home'],
+  [/follow|attendance|shift|time/i, 'clock'],
+  [/lead|customer|client|contact|guest|patient|student/i, 'person'],
+  [/partner|employee|staff|team|member|agent|people/i, 'people'],
+  [/invoice|bill|quotation|quote|receipt|document/i, 'invoice'],
+  [/order|sale|purchase|cart/i, 'cart'],
+  [/supplier|vendor|dispatch|delivery|shipment/i, 'truck'],
+  [/product|item|stock|inventory|warehouse|material/i, 'box'],
+  [/task|todo|checklist|approval/i, 'check'],
+  [/report|target|metric/i, 'chart'],
+  [/call|phone/i, 'phone'],
+];
+const iconFor = (chosen, name) =>
+  chosen || iconWords.find(([pattern]) => pattern.test(name || ''))?.[1] || 'list';
 const menuIcon = (name) =>
   `<svg class="rt-menu-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${iconPaths[name] || iconPaths.list}"/></svg>`;
 /** The badge colour of an option: chosen in the designer, or green for common done states. */
@@ -74,7 +98,35 @@ export function logoMark(theme, name) {
     ? `<img class="rt-logo-image" src="${theme.logo}" alt="${esc(name)} logo">`
     : `<span class="rt-logo">${esc(name.slice(0, 1))}</span>`;
 }
-export function mountRuntime(root, definition, base) {
+/** Initials of a name, for the account avatar. */
+const initials = (name) =>
+  String(name || '?')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join('')
+    .toUpperCase();
+/** A date or date-time value as people read it: 8 Dec 2026, 8 Dec 2026, 10:30. */
+export function readableDate(value, withTime = false) {
+  const text = String(value || ''),
+    match = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/.exec(text);
+  if (!match) return text;
+  const [, y, mo, d, h, mi] = match,
+    date = new Date(Number(y), Number(mo) - 1, Number(d)).toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  return withTime && h ? `${date}, ${h}:${mi}` : date;
+}
+/**
+ * Mounts a client app. Options, used by the exported app and the client portal:
+ * extras (more menu pages: {id, name, icon, mount(element)}), account (the signed-in person's
+ * menu in the sidebar), standalone (fill the browser window) and workspaces ({apps, current,
+ * onSwitch}) to switch between client apps.
+ */
+export function mountRuntime(root, definition, base, options = {}) {
   let role = currentUser?.canPreview
       ? 'admin'
       : currentUser?.memberships[definition.id] || 'viewer',
@@ -118,6 +170,12 @@ export function mountRuntime(root, definition, base) {
   let activePage = '',
     toolsCleanup;
   const availablePages = () => (d.pages || []).filter((p) => p.roles.includes(role));
+  // Besides dashboards, the active page can be the built-in home or one of the extra pages.
+  const HOME = '@home',
+    extras = options.extras || [],
+    extraOf = (page) => extras.find((x) => '@x:' + x.id === page);
+  let unread = 0,
+    closeAccountMenu;
   // The home screen from the menu settings, when this role can open it; else the first page.
   const goHome = () => {
     const [kind, id] = (d.menu?.home || '').split(':');
@@ -125,7 +183,7 @@ export function mountRuntime(root, definition, base) {
     else if (kind === 'model' && models().some((m) => m.id === id)) {
       activePage = '';
       modelId = id;
-    } else activePage = availablePages()[0]?.id || '';
+    } else activePage = HOME;
   };
   const openRecord = async (model, id) => {
     try {
@@ -144,7 +202,7 @@ export function mountRuntime(root, definition, base) {
     shell();
     await load();
   };
-  root.className = `client-runtime ${theme.navigation} ${theme.density} mode-${theme.mode || 'light'} sidebar-${theme.sidebar || 'light'}`;
+  root.className = `client-runtime ${theme.navigation} ${theme.density} mode-${theme.mode || 'light'} sidebar-${theme.sidebar || 'light'}${options.standalone ? ' standalone' : ''}`;
   root.style.setProperty('--client-primary', theme.primary);
   root.style.setProperty('--client-radius', theme.radius + 'px');
   root.style.setProperty('--client-font', fontStacks[theme.font] || fontStacks.sans);
@@ -203,7 +261,8 @@ export function mountRuntime(root, definition, base) {
         : '<span class="rt-muted">—</span>';
     if (f.type === 'url' && /^https?:\/\//i.test(value))
       return `<a href="${esc(value)}" target="_blank" rel="noopener noreferrer">${esc(value)}</a>`;
-    if (f.type === 'datetime') return esc(String(value).replace('T', ' '));
+    if (f.type === 'datetime') return esc(readableDate(value, true));
+    if (f.type === 'date') return esc(readableDate(value));
     if (f.type === 'location' && /^-?[\d.]+,-?[\d.]+$/.test(value))
       return `<a href="https://www.google.com/maps?q=${esc(value)}" target="_blank" rel="noopener noreferrer">${esc(value.replace(',', ', '))}</a>`;
     return esc(value);
@@ -211,20 +270,72 @@ export function mountRuntime(root, definition, base) {
   function shell() {
     toolsCleanup?.();
     const available = models();
-    if (activePage && !availablePages().some((p) => p.id === activePage)) activePage = '';
+    if (
+      activePage &&
+      activePage !== HOME &&
+      !extraOf(activePage) &&
+      !availablePages().some((p) => p.id === activePage)
+    )
+      activePage = '';
     if (!available.some((m) => m.id === modelId)) modelId = available[0]?.id || '';
-    root.innerHTML = `<div class="rt-demo">AUTHENTICATED WORKSPACE <span>${currentUser?.canPreview ? 'Owner preview - role simulation does not change assignments.' : 'Access is checked against your assigned membership.'}</span></div>
-      <header class="rt-header"><div class="rt-brand">${logoMark(theme, d.name)}<div><strong>${esc(d.name)}</strong><small>${esc(theme.tagline || 'Your business workspace')}</small></div></div>${currentUser?.canPreview ? `<label class="rt-role">Preview as <select aria-label="Preview role">${d.roles.map((r) => `<option value="${r.id}" ${r.id === role ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>` : `<small>${esc(d.roles.find((r) => r.id === role)?.name || role)}</small>`}</header>
-      <div class="rt-experience-tools"></div><div class="rt-body"><nav class="rt-nav" aria-label="Application models">${
-        availablePages().length
-          ? `<small>PAGES</small>${availablePages()
-              .map(
-                (p) =>
-                  `<button data-app-page="${p.id}" class="${activePage === p.id ? 'active' : ''}">${esc(p.name)}</button>`,
-              )
-              .join('')}`
-          : ''
-      }<small>WORKSPACE</small>${modelNavigation(menuModels(available))}<p>Configured for the way<br>your team works.</p></nav><main class="rt-main"><div class="rt-notice" role="status" hidden></div><div class="rt-content"></div></main></div><dialog class="rt-dialog"></dialog>`;
+    const roleName = d.roles.find((r) => r.id === role)?.name || role,
+      navButton = (key, icon, label) =>
+        `<button data-go="${esc(key)}" class="${activePage === key ? 'active' : ''}" ${activePage === key ? 'aria-current="page"' : ''}>${menuIcon(icon)}<span>${esc(label)}</span></button>`,
+      ws = options.workspaces;
+    root.innerHTML = `<div class="rt-app"><aside class="rt-side"><div class="rt-brand">${logoMark(theme, d.name)}<div><strong>${esc(d.name)}</strong><small>${esc(theme.tagline || 'Business workspace')}</small></div></div>${
+      ws && ws.apps.length > 1
+        ? `<label class="rt-switch"><span class="rt-sr">Client workspace</span><select data-workspace>${ws.apps.map((a) => `<option value="${esc(a.id)}" ${a.id === ws.current ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>`
+        : ''
+    }<nav class="rt-nav" aria-label="Application models">${navButton(HOME, 'home', 'Home')}${
+      availablePages().length
+        ? `<small>Dashboards</small>${availablePages()
+            .map((p) => navButton(p.id, 'chart', p.name))
+            .join('')}`
+        : ''
+    }${modelNavigation(menuModels(available))}${
+      extras.length
+        ? `<small>Workspace</small>${extras.map((x) => navButton('@x:' + x.id, x.icon, x.name)).join('')}`
+        : ''
+    }</nav>${
+      options.account && currentUser
+        ? `<div class="rt-side-foot"><button type="button" class="rt-account" aria-haspopup="true" aria-expanded="false"><span class="rt-avatar">${esc(initials(currentUser.name))}</span><span class="rt-account-text"><strong>${esc(currentUser.name)}</strong><small>${esc(roleName)}</small></span></button><div class="rt-account-menu" hidden></div></div>`
+        : ''
+    }</aside><div class="rt-scrim" data-close-nav></div><div class="rt-frame"><header class="rt-top"><button type="button" class="rt-nav-toggle" aria-label="Open menu">${menuIcon('menu')}</button><div class="rt-experience-tools"></div><div class="rt-top-end">${
+      currentUser?.canPreview
+        ? `<label class="rt-role">Preview as <select aria-label="Preview role">${d.roles.map((r) => `<option value="${r.id}" ${r.id === role ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>`
+        : ''
+    }${
+      extraOf('@x:inbox')
+        ? `<button type="button" class="rt-bell" data-go="@x:inbox" aria-label="Notifications${unread ? ', ' + unread + ' unread' : ''}">${menuIcon('bell')}${unread ? `<span>${unread > 99 ? '99+' : unread}</span>` : ''}</button>`
+        : ''
+    }</div></header><main class="rt-main"><div class="rt-notice" role="status" hidden></div><div class="rt-content"></div></main></div></div><dialog class="rt-dialog"></dialog>`;
+    const app = root.querySelector('.rt-app');
+    root.querySelector('.rt-nav-toggle').onclick = () => app.classList.add('nav-open');
+    root.querySelector('[data-close-nav]').onclick = () => app.classList.remove('nav-open');
+    root
+      .querySelector('[data-workspace]')
+      ?.addEventListener('change', (e) => ws.onSwitch(e.target.value));
+    root.querySelectorAll('[data-go]').forEach(
+      (b) =>
+        (b.onclick = () => {
+          activePage = b.dataset.go;
+          shell();
+          load();
+        }),
+    );
+    const account = root.querySelector('.rt-account');
+    if (account) {
+      const menu = root.querySelector('.rt-account-menu');
+      sessionControls(menu);
+      const toggle = (open) => {
+        menu.hidden = !open;
+        account.setAttribute('aria-expanded', String(open));
+      };
+      account.onclick = () => toggle(menu.hidden);
+      closeAccountMenu = (e) => {
+        if (!e.target.closest?.('.rt-side-foot')) toggle(false);
+      };
+    }
     if (root.querySelector('.rt-role select'))
       root.querySelector('.rt-role select').onchange = (e) => {
         role = e.target.value;
@@ -243,14 +354,6 @@ export function mountRuntime(root, definition, base) {
       role,
       openRecord,
       navigateModel,
-    );
-    root.querySelectorAll('[data-app-page]').forEach(
-      (b) =>
-        (b.onclick = () => {
-          activePage = b.dataset.appPage;
-          shell();
-          load();
-        }),
     );
     root.querySelectorAll('[data-model]').forEach(
       (b) =>
@@ -276,7 +379,7 @@ export function mountRuntime(root, definition, base) {
   function modelNavigation(available) {
     const used = new Set(),
       button = (m) =>
-        `<button data-model="${m.id}" class="${!activePage && m.id === modelId ? 'active' : ''}" ${!activePage && m.id === modelId ? 'aria-current="page"' : ''}>${menuIcon(d.menu?.icons?.[m.id])}${esc(m.name)}</button>`;
+        `<button data-model="${m.id}" class="${!activePage && m.id === modelId ? 'active' : ''}" ${!activePage && m.id === modelId ? 'aria-current="page"' : ''}>${menuIcon(iconFor(d.menu?.icons?.[m.id], m.name))}<span>${esc(m.name)}</span></button>`;
     let html = '';
     for (const group of d.modules || []) {
       const members = available.filter((m) => group.models.includes(m.id) && !used.has(m.id));
@@ -292,8 +395,110 @@ export function mountRuntime(root, definition, base) {
         .join('')
     );
   }
+  /** The built-in home: a greeting, a count per form, quick actions and the latest records. */
+  async function renderHome(content, token) {
+    const list = menuModels(models()),
+      hour = new Date().getHours(),
+      greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening',
+      first = String(currentUser?.name || '').split(/\s+/)[0];
+    if (!content.querySelector('.rt-home')) content.innerHTML = '<p class="rt-muted">Loading…</p>';
+    const loaded = await Promise.all(
+      list.slice(0, 8).map((m) =>
+        request(`${endpoint(m.id)}?page=1&size=5`, {}, role).catch(() => ({
+          rows: [],
+          total: 0,
+        })),
+      ),
+    );
+    if (token !== generation) return;
+    const shown = list.slice(0, 8).map((m, i) => ({ m: shownModel(m), ...loaded[i] })),
+      creatable = list.filter((m) => permission(m.id)?.create).slice(0, 2),
+      recent = shown.filter((x) => x.rows.length).slice(0, 2);
+    const titleOf = (m) =>
+        m.fields.find(
+          (f) =>
+            m.screen.visible.includes(f.id) &&
+            !['relation', 'user', 'image', 'signature', 'file'].includes(f.type),
+        ) || m.fields[0],
+      statusOf = (m) =>
+        m.fields.find((f) => f.type === 'select' && m.screen.visible.includes(f.id));
+    content.innerHTML = `<div class="rt-home"><div class="rt-title"><div><h1>${esc(greeting)}${first ? ', ' + esc(first) : ''}</h1><p>${esc(new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</p></div>${
+      creatable.length
+        ? `<div class="rt-title-actions">${creatable.map((m, i) => `<button class="${i ? '' : 'rt-primary'}" data-home-create="${m.id}">+ New ${esc(m.name.replace(/s$/, ''))}</button>`).join('')}</div>`
+        : ''
+    }</div>${
+      shown.length
+        ? `<div class="rt-metrics">${shown.map((x) => `<button class="rt-metric" data-home-model="${x.m.id}">${menuIcon(iconFor(d.menu?.icons?.[x.m.id], x.m.name))}<span>${esc(x.m.name)}</span><strong>${x.total.toLocaleString('en-IN')}</strong></button>`).join('')}</div>`
+        : '<div class="rt-empty"><h2>Nothing to show yet</h2><p>Your role has no forms to open. Ask your administrator for access.</p></div>'
+    }${
+      recent.length
+        ? `<div class="rt-recent-grid">${recent
+            .map(({ m, rows: latest }) => {
+              const title = titleOf(m),
+                status = statusOf(m);
+              return `<section class="rt-recent"><header><h2>Latest ${esc(m.name.toLowerCase())}</h2><button class="rt-link" data-home-model="${m.id}">View all →</button></header><ul>${latest
+                .map(
+                  (row) =>
+                    `<li><button type="button" data-home-open="${m.id}:${row.id}"><span><strong>${esc(plainValue(title, row.values[title.id]) || 'Record')}</strong><small>${row.createdAt ? 'Added ' + esc(readableDate(row.createdAt)) : ''}</small></span>${status && row.values[status.id] ? format(status, row.values[status.id], row) : ''}</button></li>`,
+                )
+                .join('')}</ul></section>`;
+            })
+            .join('')}</div>`
+        : ''
+    }</div>`;
+    content
+      .querySelectorAll('[data-home-model]')
+      .forEach((b) => (b.onclick = () => navigateModel(b.dataset.homeModel)));
+    content.querySelectorAll('[data-home-open]').forEach((b) => {
+      const [model, id] = b.dataset.homeOpen.split(':');
+      b.onclick = () => openRecord(model, id);
+    });
+    content.querySelectorAll('[data-home-create]').forEach(
+      (b) =>
+        (b.onclick = async () => {
+          await navigateModel(b.dataset.homeCreate);
+          edit();
+        }),
+    );
+  }
+  /** The unread count on the bell, when the app has a notifications page. */
+  async function refreshUnread() {
+    if (!extraOf('@x:inbox')) return;
+    try {
+      const notes = await request(`${base}/notifications`, {}, role);
+      unread = notes.filter((n) => !n.is_read).length;
+      const bell = root.querySelector('.rt-bell');
+      if (!bell) return;
+      bell.setAttribute('aria-label', `Notifications${unread ? ', ' + unread + ' unread' : ''}`);
+      bell.querySelector('span')?.remove();
+      if (unread)
+        bell.insertAdjacentHTML('beforeend', `<span>${unread > 99 ? '99+' : unread}</span>`);
+    } catch {
+      // The bell stays without a count.
+    }
+  }
   async function load() {
     const token = ++generation;
+    refreshUnread();
+    const content = root.querySelector('.rt-content');
+    if (activePage === HOME) {
+      try {
+        await renderHome(content, token);
+      } catch (e) {
+        if (token === generation) notice(e.message, true);
+      }
+      return;
+    }
+    const extra = extraOf(activePage);
+    if (extra) {
+      content.innerHTML = '<div class="rt-extra"></div>';
+      try {
+        await extra.mount(content.firstChild);
+      } catch (e) {
+        if (token === generation) notice(e.message, true);
+      }
+      return;
+    }
     if (activePage) {
       try {
         const page = await request(`${base}/pages/${activePage}`, {}, role);
@@ -549,7 +754,7 @@ export function mountRuntime(root, definition, base) {
       view = viewOf(m);
     const filtered = rows,
       can = permission(modelId);
-    const actions = (row) => `<button class="rt-link" data-open="${row.id}">Open →</button>`;
+    const actions = (row) => `<button class="rt-link" data-open="${row.id}">Open</button>`;
     const field = (id) => m.fields.find((f) => f.id === id);
     // The colour of a record: the option colour of the screen's row-colour field.
     const tint = (row) => {
@@ -570,10 +775,13 @@ export function mountRuntime(root, definition, base) {
         groups.get(key).push(row);
       }
       for (const [key, list] of groups)
-        body += `<tr class="rt-group-row"><th colspan="${fields.length + 1}" scope="rowgroup">${format(group, JSON.parse(key), list[0])} <small>${list.length}</small></th></tr>${list.map((row) => `<tr${tint(row)}>${cells(row)}<td>${actions(row)}</td></tr>`).join('')}`;
+        body += `<tr class="rt-group-row"><th colspan="${fields.length + 1}" scope="rowgroup">${format(group, JSON.parse(key), list[0])} <small>${list.length}</small></th></tr>${list.map((row) => `<tr${tint(row)} data-row="${row.id}">${cells(row)}<td>${actions(row)}</td></tr>`).join('')}`;
     } else
       body = filtered
-        .map((row) => `<tr${tint(row)}>${cells(row)}<td>${actions(row)}</td></tr>`)
+        .map(
+          (row) =>
+            `<tr${tint(row)} data-row="${row.id}">${cells(row)}<td>${actions(row)}</td></tr>`,
+        )
         .join('');
     const totalsRow =
       sums && fields.some((f) => f.id in sums)
@@ -605,8 +813,18 @@ export function mountRuntime(root, definition, base) {
           : table
         : `<div class="rt-empty"><h2>${search ? 'No matching records' : 'A fresh start'}</h2><p>${search ? 'Try another search.' : 'Add your first record to bring this workspace to life.'}</p></div>`;
     const sf = filterFieldOf(m);
+    const first = (page - 1) * 50 + 1,
+      range = total
+        ? `${first}–${Math.min(total, first + rows.length - 1)} of ${total}`
+        : '0 records';
     root.querySelector('.rt-content').innerHTML =
-      `<div class="rt-title"><div><small>WORKSPACE / ${esc(m.name.toUpperCase())}</small><h1>${esc(m.name)}</h1><p>${esc(m.description)}</p></div>${can.create ? '<button class="rt-primary" data-create>+ Add record</button>' : ''}</div><div class="rt-toolbar"><strong>${total} record${total === 1 ? '' : 's'}${view === 'calendar' ? ' this month' : ''}</strong><div class="rt-query-controls">${
+      `<div class="rt-title"><div><h1>${esc(m.name)}</h1>${m.description ? `<p>${esc(m.description)}</p>` : ''}</div><div class="rt-title-actions"><button data-export-csv>Export</button>${can.create ? '<label class="rt-file-import">Import<input type="file" accept=".csv,text/csv" data-import-csv hidden></label><button class="rt-primary" data-create>+ Add ' + esc(m.name.replace(/s$/, '').toLowerCase()) + '</button>' : ''}</div></div><div class="rt-toolbar"><input class="rt-search" type="search" placeholder="Search ${esc(m.name.toLowerCase())}…" aria-label="Search records" value="${esc(search)}"><div class="rt-query-controls">${
+        sf
+          ? `<select class="rt-filter" aria-label="Filter records"><option value="">All ${esc(sf.name.toLowerCase())}</option>${sf.options
+              .map((o) => `<option ${filter === o ? 'selected' : ''}>${esc(o)}</option>`)
+              .join('')}</select>`
+          : ''
+      }${
         view === 'calendar'
           ? ''
           : `<select class="rt-sort" aria-label="Sort records"><option value="">Newest first</option>${m.fields
@@ -615,17 +833,11 @@ export function mountRuntime(root, definition, base) {
                   `<option value="${f.id}:asc" ${sort === f.id + ':asc' ? 'selected' : ''}>${esc(f.name)} ↑</option><option value="${f.id}:desc" ${sort === f.id + ':desc' ? 'selected' : ''}>${esc(f.name)} ↓</option>`,
               )
               .join('')}</select>`
-      }${
-        sf
-          ? `<select class="rt-filter" aria-label="Filter records"><option value="">All ${esc(sf.name)} values</option>${sf.options
-              .map((o) => `<option ${filter === o ? 'selected' : ''}>${esc(o)}</option>`)
-              .join('')}</select>`
-          : ''
-      }<input class="rt-search" type="search" placeholder="Search records…" aria-label="Search records" value="${esc(search)}"></div></div>${content}<div class="rt-pagination">${
+      }</div></div>${content}<div class="rt-pagination">${
         view === 'kanban' || view === 'calendar'
-          ? `<span>${total > 200 ? 'Showing the first 200 records. Search or filter to narrow them.' : ''}</span>`
-          : `<button data-page-prev ${page <= 1 ? 'disabled' : ''}>Previous</button><span>Page ${page} of ${pages}</span><button data-page-next ${page >= pages ? 'disabled' : ''}>Next</button>`
-      }<button data-export-csv>Export CSV</button>${can.create ? '<label class="rt-file-import">Import CSV<input type="file" accept=".csv,text/csv" data-import-csv hidden></label>' : ''}</div><p class="rt-footnote">${flows(m).length ? 'Workflow rules are enforced on the server.' : 'Changes are saved to the local SQLite database.'}</p>`;
+          ? `<span>${total} record${total === 1 ? '' : 's'}${view === 'calendar' ? ' this month' : ''}${total > 200 ? ' · showing the first 200. Search or filter to narrow them.' : ''}</span>`
+          : `<span>${range}</span>${pages > 1 ? `<button data-page-prev ${page <= 1 ? 'disabled' : ''} aria-label="Previous page">‹ Previous</button><button data-page-next ${page >= pages ? 'disabled' : ''} aria-label="Next page">Next ›</button>` : ''}`
+      }</div>`;
     if (view === 'kanban') wireKanban(m);
     if (view === 'calendar') wireCalendar();
     root.querySelector('.rt-search').oninput = (e) => {
@@ -690,6 +902,14 @@ export function mountRuntime(root, definition, base) {
     root
       .querySelectorAll('[data-open]')
       .forEach((b) => (b.onclick = () => edit(rows.find((r) => r.id === b.dataset.open))));
+    // A click anywhere on a table row opens it, except on a link or control inside the row.
+    root.querySelectorAll('tr[data-row]').forEach(
+      (tr) =>
+        (tr.onclick = (e) => {
+          if (e.target.closest('a, button, input, select')) return;
+          edit(rows.find((r) => r.id === tr.dataset.row));
+        }),
+    );
   }
   async function edit(row, overriddenModel = modelId, prefill = {}, afterSave) {
     const m = shownModel(d.models.find((m) => m.id === overriddenModel)),
@@ -786,7 +1006,7 @@ export function mountRuntime(root, definition, base) {
               .map((t) => ({ w, t })),
           )
         : [];
-    dialog.innerHTML = `<form><header><div><small>${row ? 'RECORD DETAILS' : 'NEW RECORD'}</small><h2>${esc(m.name)}</h2></div><button type="button" class="rt-close" aria-label="Close dialog">×</button></header><div class="rt-form-error" role="alert" hidden></div>${recordLocked ? '<p class="rt-lock-notice">This record is locked. Use an authorized workflow action to continue.</p>' : ''}<p class="rt-form-help">${esc(m.form?.help || '')}</p><div class="rt-fields cols-${m.form?.columns || 2}">${[
+    dialog.innerHTML = `<form><header><div><small>${esc(m.name.toUpperCase())}</small><h2>${row ? esc(plainValue(m.fields[0], row.values[m.fields[0].id]) || m.name) : 'New ' + esc(m.name.replace(/s$/, '').toLowerCase())}</h2></div><button type="button" class="rt-close" aria-label="Close dialog">×</button></header><div class="rt-form-error" role="alert" hidden></div>${recordLocked ? '<p class="rt-lock-notice">This record is locked. Use an authorized workflow action to continue.</p>' : ''}<p class="rt-form-help">${esc(m.form?.help || '')}</p><div class="rt-fields cols-${m.form?.columns || 2}">${[
       ...m.fields,
     ]
       .sort(
@@ -1144,9 +1364,12 @@ export function mountRuntime(root, definition, base) {
     }
     dialog.showModal();
   }
+  const onDocumentClick = (e) => closeAccountMenu?.(e);
+  document.addEventListener('click', onDocumentClick);
   shell();
   load();
   return () => {
+    document.removeEventListener('click', onDocumentClick);
     generation++;
     toolsCleanup?.();
     clearTimeout(searchTimer);

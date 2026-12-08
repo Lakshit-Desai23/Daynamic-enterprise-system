@@ -207,4 +207,8 @@ test('menu order, icons, hidden forms and the home screen', async () => {
   assert.match(built.files['public/index.html'], /<link rel="icon" href="data:image\/png;base64,/);
   assert.match(built.files['public/client.js'], /ensureAuthenticated\(\{"name":"Visits"/);
   assert.ok(!built.files['public/client.js'].includes('</script>'));
+  // One full-window shell: team and reports are side-menu pages, not sections under the app.
+  assert.match(built.files['public/client.js'], /\{extras,account:true,standalone:true\}/);
+  assert.match(built.files['public/client.js'], /id:'team',name:'Team'/);
+  assert.ok(!built.files['public/client.js'].includes('document.body.append'));
 });

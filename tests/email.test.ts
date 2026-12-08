@@ -135,5 +135,5 @@ test('an exported app keeps the email outbox', async () => {
   const { d } = fixture();
   const built = await compile(d, ['leads']);
   assert.match(built.files['public/automation-runtime.js'], /mountEmailOutbox/);
-  assert.match(built.files['public/client.js'], /mountEmailOutbox/);
+  assert.match(built.files['public/client.js'], /id:'email',name:'Email outbox'/);
 });
