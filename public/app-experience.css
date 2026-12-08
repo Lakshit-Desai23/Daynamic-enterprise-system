@@ -442,6 +442,12 @@
 /* Document template editor: settings beside a live, scaled A4 preview. */
 .feature-dialog.doc-editor {
   width: min(1180px, 96vw);
+  overflow: hidden;
+}
+.doc-editor form {
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
 }
 .doc-editor small {
   font-size: 11px;
@@ -451,7 +457,9 @@
 .doc-editor-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 420px;
-  max-height: calc(90vh - 190px);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
 }
 .doc-settings {
   overflow: auto;
@@ -548,10 +556,45 @@
 @media (max-width: 900px) {
   .doc-editor-body {
     grid-template-columns: 1fr;
-    max-height: none;
+    grid-template-rows: none;
+    overflow: auto;
+  }
+  .doc-settings {
+    overflow: visible;
   }
   .doc-preview {
     border-left: 0;
     border-top: 1px solid #e0e8e2;
   }
+}
+
+.doc-template-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+}
+.doc-template-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid #e5ece6;
+}
+.doc-template-list li > div {
+  display: grid;
+  justify-items: start;
+}
+.doc-template-list small {
+  color: #7b8a7f;
+  font-size: 12px;
+}
+.doc-template-list span {
+  display: flex;
+  gap: 12px;
+}
+.doc-template-list li > div .text-button {
+  font-size: 14px;
+  font-weight: 600;
 }

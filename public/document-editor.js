@@ -55,13 +55,13 @@ export function forgetInDocuments(n, modelId, fieldId) {
 }
 
 /** A believable value for one field, used only in the studio preview. */
-function sampleValue(d, f, i = 0) {
+function sampleValue(d, f, i = 0, k = 0) {
   const today = new Date().toISOString().slice(0, 10);
   switch (f.type) {
     case 'number':
       return f.maximum === 100 ? 18 : [2, 5, 1][i % 3];
     case 'currency':
-      return [12500, 4800, 30000][i % 3];
+      return [12500, 4800, 30000, 2250, 9750][(i + k) % 5];
     case 'date':
       return today;
     case 'datetime':
@@ -94,7 +94,7 @@ function sampleValue(d, f, i = 0) {
   }
 }
 const sampleValues = (d, m, i = 0) =>
-  Object.fromEntries((m?.fields ?? []).map((f) => [f.id, sampleValue(d, f, i)]));
+  Object.fromEntries((m?.fields ?? []).map((f, k) => [f.id, sampleValue(d, f, i, k)]));
 
 /** The same data shape the server returns for printing, filled with sample values. */
 export function sampleDocument(d, t, company = {}) {
@@ -244,7 +244,13 @@ export function documentEditor(d, existing, save, done) {
   settings.addEventListener('change', (e) => {
     const t = e.target;
     if (t.name === 'model') {
-      const keep = { id: draft.id, name: draft.name, roles: draft.roles, accent: draft.accent };
+      const keep = {
+        id: draft.id,
+        name: draft.name,
+        title: draft.title,
+        roles: draft.roles,
+        accent: draft.accent,
+      };
       for (const k of Object.keys(draft)) delete draft[k];
       Object.assign(draft, blank(d, t.value), keep);
       if (!keep.accent) delete draft.accent;
@@ -311,7 +317,7 @@ export function documentEditor(d, existing, save, done) {
     // Keep keyboard focus on the row that moved, or on its neighbour after a removal.
     const box = settings.querySelector(`[data-picker="${key}"]`),
       at = b.dataset.drop ? Math.min(i, list.length - 1) : i + Number(step),
-      row = at >= 0 && box?.querySelectorAll('li')[at],
+      row = at >= 0 ? box?.querySelectorAll('li')[at] : null,
       same = row?.querySelector(`[data-move="${key}:${at}:${step}"]:not(:disabled)`);
     (same || row?.querySelector('[data-drop]') || box?.querySelector('[data-add]'))?.focus({
       preventScroll: true,
