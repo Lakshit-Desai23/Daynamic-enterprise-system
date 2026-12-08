@@ -1,4 +1,5 @@
 import { esc } from './runtime.js';
+import { documentEditor, duplicateTemplate } from './document-editor.js';
 const uid = (prefix) => prefix + '_' + crypto.randomUUID().replaceAll('-', '').slice(0, 12);
 const option = (id, name, value) =>
   `<option value="${esc(id)}" ${id === value ? 'selected' : ''}>${esc(name)}</option>`;
@@ -28,7 +29,7 @@ function modal(title, content, onSave) {
 const roleChecks = (d, roles = ['admin']) =>
   `<fieldset><legend>Who can use this?</legend>${d.roles.map((r) => `<label class="feature-check"><input type="checkbox" name="roles" value="${r.id}" ${roles.includes(r.id) ? 'checked' : ''}>${esc(r.name)}</label>`).join('')}</fieldset>`;
 export function mountExperienceStudio(root, d, save, refresh) {
-  root.innerHTML = `<section class="pack-picker"><article class="panel pack-panel"><h2>Pages & dashboards</h2><p class="muted">Build pages from metrics, charts, recent records and text.</p><button class="primary" data-new-page>Add page</button>${(d.pages || []).map((p) => `<p><button class="text-button" data-page="${p.id}">${esc(p.name)} · ${p.widgets.length} widgets</button><button class="text-button" data-delete-page="${p.id}">Remove</button></p>`).join('')}</article><article class="panel pack-panel"><h2>Forms & related records</h2><p class="muted">Order fields, add help, show fields conditionally and enable attachments.</p><label>Choose a form<select data-form><option value="">Choose…</option>${d.models.map((m) => option(m.id, m.name)).join('')}</select></label></article><article class="panel pack-panel"><h2>Custom record buttons</h2><p class="muted">Update fields or create related records in one transaction, with the user's permissions.</p><button class="primary" data-new-action ${d.models.length ? '' : 'disabled'}>Add button</button>${(d.recordActions || []).map((a) => `<p><button class="text-button" data-action-edit="${a.id}">${esc(a.name)}</button><button class="text-button" data-action-delete="${a.id}">Remove</button></p>`).join('')}</article></section><section class="panel pack-panel"><h2>Client onboarding</h2><p class="muted">Set up the welcome checklist for each installation. Company details and completion progress stay in that installation.</p><button class="button" data-onboarding>Edit checklist</button></section>`;
+  root.innerHTML = `<section class="pack-picker"><article class="panel pack-panel"><h2>Pages & dashboards</h2><p class="muted">Build pages from metrics, charts, recent records and text.</p><button class="primary" data-new-page>Add page</button>${(d.pages || []).map((p) => `<p><button class="text-button" data-page="${p.id}">${esc(p.name)} · ${p.widgets.length} widgets</button><button class="text-button" data-delete-page="${p.id}">Remove</button></p>`).join('')}</article><article class="panel pack-panel"><h2>Forms & related records</h2><p class="muted">Order fields, add help, show fields conditionally and enable attachments.</p><label>Choose a form<select data-form><option value="">Choose…</option>${d.models.map((m) => option(m.id, m.name)).join('')}</select></label></article><article class="panel pack-panel"><h2>Custom record buttons</h2><p class="muted">Update fields or create related records in one transaction, with the user's permissions.</p><button class="primary" data-new-action ${d.models.length ? '' : 'disabled'}>Add button</button>${(d.recordActions || []).map((a) => `<p><button class="text-button" data-action-edit="${a.id}">${esc(a.name)}</button><button class="text-button" data-action-delete="${a.id}">Remove</button></p>`).join('')}</article><article class="panel pack-panel"><h2>Printable documents</h2><p class="muted">Design invoices, quotations, receipts and cost sheets that people save as PDF.</p><button class="primary" data-new-document ${d.models.length ? '' : 'disabled'}>Add document</button>${(d.documents || []).map((t) => `<p><button class="text-button" data-document-edit="${esc(t.id)}">${esc(t.name)}</button> <small class="muted">${esc(d.models.find((m) => m.id === t.model)?.name || '')}</small> <button class="text-button" data-document-copy="${esc(t.id)}">Duplicate</button><button class="text-button" data-document-delete="${esc(t.id)}">Remove</button></p>`).join('')}</article></section><section class="panel pack-panel"><h2>Client onboarding</h2><p class="muted">Set up the welcome checklist for each installation. Company details and completion progress stay in that installation.</p><button class="button" data-onboarding>Edit checklist</button></section>`;
   const run = (fn) => async () => {
     try {
       await fn();
@@ -257,6 +258,29 @@ export function mountExperienceStudio(root, d, save, refresh) {
     };
     render();
   }
+  root.querySelector('[data-new-document]').onclick = () => documentEditor(d, null, save, refresh);
+  const template = (id) => d.documents.find((t) => t.id === id);
+  root
+    .querySelectorAll('[data-document-edit]')
+    .forEach(
+      (b) => (b.onclick = () => documentEditor(d, template(b.dataset.documentEdit), save, refresh)),
+    );
+  root
+    .querySelectorAll('[data-document-copy]')
+    .forEach(
+      (b) =>
+        (b.onclick = () =>
+          documentEditor(d, duplicateTemplate(template(b.dataset.documentCopy)), save, refresh)),
+    );
+  root.querySelectorAll('[data-document-delete]').forEach(
+    (b) =>
+      (b.onclick = run(async () => {
+        await save(
+          (n) => (n.documents = n.documents.filter((t) => t.id !== b.dataset.documentDelete)),
+        );
+        refresh();
+      })),
+  );
   root.querySelector('[data-new-action]').onclick = () => actionEditor();
   root
     .querySelectorAll('[data-action-edit]')

@@ -1,5 +1,6 @@
 import { mountConditionGroup } from './conditions-editor.js';
 import { mountExperienceStudio } from './experience-studio.js';
+import { forgetInDocuments } from './document-editor.js';
 import { requirementWizard } from './requirement-wizard.js';
 import { setupHome, setupPath, setupButtons } from './setup-guide.js';
 import { workflowSetup } from './workflow-setup.js';
@@ -640,6 +641,7 @@ function modelDialog(edit = false) {
           }));
         n.workflows = n.workflows.filter((w) => w.model !== m.id);
         if (n.automations) n.automations = n.automations.filter((a) => a.model !== m.id);
+        forgetInDocuments(n, m.id);
         n.roles.forEach((r) => (r.permissions = r.permissions.filter((p) => p.model !== m.id)));
         if (n.businessPacks)
           n.businessPacks = n.businessPacks
@@ -763,6 +765,7 @@ function fieldDialog(id) {
         target.fields = target.fields.filter((x) => x.id !== f.id);
         target.screen.visible = target.screen.visible.filter((x) => x !== f.id);
         if (target.form) target.form.order = target.form.order.filter((id) => id !== f.id);
+        forgetInDocuments(n, m.id, f.id);
       });
       dialog.close();
       render();

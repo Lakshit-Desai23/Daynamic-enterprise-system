@@ -73,6 +73,10 @@ export function validateDocuments(d: Definition) {
       t.terms === undefined || (typeof t.terms === 'string' && t.terms.length <= 2000),
       `${t.name}: terms can have at most 2000 characters.`,
     );
+    assert(
+      t.accent === undefined || (typeof t.accent === 'string' && /^#[0-9a-f]{6}$/i.test(t.accent)),
+      `${t.name}: the accent colour must look like #176b52.`,
+    );
     if (t.condition) validateCondition(m, t.condition);
   }
 }

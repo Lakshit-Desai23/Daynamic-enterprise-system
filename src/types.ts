@@ -199,6 +199,8 @@ export type DocumentTemplate = {
   terms?: string;
   /** Only records matching this condition can be printed, such as status not Draft. */
   condition?: Condition;
+  /** Heading and rule colour as #rrggbb; the default is the studio green. */
+  accent?: string;
 };
 export type Definition = {
   documents?: DocumentTemplate[];

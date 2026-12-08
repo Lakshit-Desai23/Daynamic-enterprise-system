@@ -1,5 +1,5 @@
 // Printable A4 documents (invoices, quotations, receipts) from a template and server data.
-const esc = (v) =>
+export const esc = (v) =>
   String(v ?? '').replace(
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
@@ -48,17 +48,20 @@ export function documentHtml(definition, data) {
     partyModel = data.party && definition.models.find((m) => m.id === data.party.model),
     lineModel = t.lines && definition.models.find((m) => m.id === t.lines.model),
     numeric = (m, id) => ['number', 'currency'].includes(field(m, id)?.type);
-  const company = data.company.company || definition.name;
+  const company = data.company.company || definition.name,
+    // The accent colour is validated as #rrggbb on the server; anything else falls back.
+    accent = /^#[0-9a-f]{6}$/i.test(t.accent || '') ? t.accent : '#176b52';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(t.title)} ${esc(t.number ? values[t.number] : '')}</title><style>
 @page{size:A4;margin:14mm}
 *{box-sizing:border-box}
+@media screen{body{padding:14mm 0}}
 body{margin:0;font:12.5px/1.45 'Segoe UI',system-ui,sans-serif;color:#1d2b24}
 .doc{max-width:182mm;margin:0 auto}
-header{display:flex;justify-content:space-between;gap:24px;border-bottom:2px solid #176b52;padding-bottom:14px}
+header{display:flex;justify-content:space-between;gap:24px;border-bottom:2px solid ${accent};padding-bottom:14px}
 .company strong{font-size:18px;display:block}
 .company div{color:#4d5c54;white-space:pre-line}
 .title{text-align:right}
-.title h1{margin:0;font-size:20px;letter-spacing:.06em;color:#176b52}
+.title h1{margin:0;font-size:20px;letter-spacing:.06em;color:${accent}}
 .title dl{margin:6px 0 0;display:grid;grid-template-columns:auto auto;gap:2px 12px;justify-content:end}
 dt{color:#6b7a72}dd{margin:0;font-weight:600}
 .meta{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:18px 0}
@@ -70,7 +73,7 @@ th,td{padding:8px 10px;border-bottom:1px solid #dfe7e2;vertical-align:top}
 .num{text-align:right;white-space:nowrap}
 .totals{margin:14px 0 0 auto;width:55%}
 .totals td{border:0;padding:4px 10px}
-.totals tr:last-child td{border-top:2px solid #176b52;font-weight:700;font-size:14px;padding-top:8px}
+.totals tr:last-child td{border-top:2px solid ${accent};font-weight:700;font-size:14px;padding-top:8px}
 .terms{margin-top:22px;padding:12px 14px;background:#f6f8f7;border-radius:6px;white-space:pre-line;color:#3c4b43}
 footer{margin-top:26px;color:#8a978f;font-size:10.5px;display:flex;justify-content:space-between}
 </style></head><body><main class="doc">
