@@ -165,7 +165,7 @@ function fieldAccessDialog(roleId, modelId) {
     `<p class="muted">Hidden fields are never sent to people with this role: not in lists, forms, search, reports, exports or printed documents. Read-only fields are shown but cannot be changed. Calculated fields that use a hidden field still show their result.</p><div class="field-access-list">${m.fields
       .map((f) => {
         const rule = p?.fields?.[f.id] || '';
-        return `<label class="field-access-row"><span>${esc(f.name)}${locked(f) ? '<small>Required for creating records</small>' : ''}</span><select name="${esc(f.id)}" ${locked(f) ? 'disabled' : ''}>${[
+        return `<div class="field-access-row"><span id="field-access-${esc(f.id)}">${esc(f.name)}${locked(f) ? '<small>Required for creating records</small>' : ''}</span><select name="${esc(f.id)}" aria-labelledby="field-access-${esc(f.id)}" ${locked(f) ? 'disabled' : ''}>${[
           ['', 'Can see and edit'],
           ['readonly', 'Read only'],
           ['hidden', 'Hidden'],
@@ -174,7 +174,7 @@ function fieldAccessDialog(roleId, modelId) {
             ([value, name]) =>
               `<option value="${value}" ${value === rule ? 'selected' : ''}>${name}</option>`,
           )
-          .join('')}</select></label>`;
+          .join('')}</select></div>`;
       })
       .join('')}</div>`,
     async (data) => {

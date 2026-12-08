@@ -3109,12 +3109,20 @@ button svg {
 }
 .field-access-row {
   display: grid;
-  grid-template-columns: 1fr 190px;
+  grid-template-columns: 1fr 200px;
   align-items: center;
+  justify-items: stretch;
   gap: 12px;
+  margin: 0;
+  padding: 6px 0;
+  border-bottom: 1px solid #e5ece6;
+  text-align: left;
 }
 .field-access-row span {
   display: grid;
+  font-size: 13px;
+  font-weight: 600;
+  color: #36523f;
 }
 .field-access-row small {
   color: #7b8a7f;
