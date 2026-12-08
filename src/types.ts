@@ -94,6 +94,8 @@ export type Permission = {
    * 'branch' = the field equals the branch of the person's membership.
    */
   scope?: { field: string; match: 'user' | 'branch' };
+  /** Per-field limits: 'hidden' fields are never sent to the role; 'readonly' ones are shown only. */
+  fields?: Record<string, 'hidden' | 'readonly'>;
 };
 export type Role = { id: string; name: string; permissions: Permission[] };
 export type Condition = {

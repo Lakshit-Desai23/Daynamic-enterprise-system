@@ -26,20 +26,27 @@ export function queryRecords(
       search.length <= 200,
     'Invalid pagination or search.',
   );
-  assert(!sort || m.fields.some((f) => f.id === sort), 'Unknown sort field.');
+  const { hidden } = store.fieldRules(d, model, actor);
+  assert(
+    !sort || (m.fields.some((f) => f.id === sort) && !hidden.has(sort)),
+    'Unknown sort field.',
+  );
   assert(['asc', 'desc'].includes(direction), 'Invalid sort order.');
   const scope = store.scopeSql(d, model, actor);
   let where = 'app=? AND model=?' + scope.sql;
   const values: any[] = [app, model, ...scope.args];
   if (search) {
-    where +=
-      ' AND EXISTS (SELECT 1 FROM json_each(records.payload) WHERE instr(lower(CAST(value AS TEXT)),lower(?))>0)';
-    values.push(search);
+    // Hidden fields are never searched, or a match would reveal their contents.
+    where += ` AND EXISTS (SELECT 1 FROM json_each(records.payload) WHERE instr(lower(CAST(value AS TEXT)),lower(?))>0${hidden.size ? ` AND key NOT IN (${[...hidden].map(() => '?').join(',')})` : ''})`;
+    values.push(search, ...hidden);
   }
   const field = params.get('filterField'),
     filter = params.get('filterValue');
   if (field) {
-    assert(m.fields.some((f) => f.id === field) && filter !== null, 'Invalid filter.');
+    assert(
+      m.fields.some((f) => f.id === field) && !hidden.has(field) && filter !== null,
+      'Invalid filter.',
+    );
     where +=
       m.fields.find((f) => f.id === field)!.type === 'multiselect'
         ? ' AND EXISTS (SELECT 1 FROM json_each(records.payload,?) WHERE value=?)'
@@ -58,7 +65,7 @@ export function queryRecords(
     .tenant(app)
     .prepare(`SELECT * FROM records WHERE ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
     .all(...args)
-    .map((r) => store.decode(r));
+    .map((r) => store.redact(d, model, actor, store.decode(r)));
   return { rows, total, page, size, pages: Math.max(1, Math.ceil(total / size)) };
 }
 export function report(
@@ -76,7 +83,12 @@ export function report(
     field = params.get('field') || '',
     group = params.get('group') || '';
   assert(['count', 'sum', 'avg', 'min', 'max'].includes(metric), 'Unknown report metric.');
-  assert(!group || m.fields.some((f) => f.id === group), 'Unknown grouping field.');
+  const { hidden } = store.fieldRules(d, model, actor);
+  assert(
+    !group || (m.fields.some((f) => f.id === group) && !hidden.has(group)),
+    'Unknown grouping field.',
+  );
+  assert(metric === 'count' || !hidden.has(field), 'Choose a numeric metric field.');
   assert(
     metric === 'count' ||
       m.fields.some((f) => f.id === field && ['number', 'currency'].includes(f.type)),
@@ -217,12 +229,14 @@ export function exportCsv(store: Store, app: string, model: string, actor: strin
     .rawList(app, model)
     .filter((row) => store.canSee(store.definition(app), model, actor, row.values));
   const quote = (v: unknown) => '"' + String(v ?? '').replaceAll('"', '""') + '"';
+  const { hidden } = store.fieldRules(d, model, actor),
+    fields = m.fields.filter((f) => !hidden.has(f.id));
   return (
     '\uFEFF' +
     [
-      m.fields.map((f) => quote(f.id)).join(','),
+      fields.map((f) => quote(f.id)).join(','),
       ...rows.map((row) =>
-        m.fields
+        fields
           .map((f) => {
             let v = row.values[f.id];
             if (Array.isArray(v)) v = v.join('; ');

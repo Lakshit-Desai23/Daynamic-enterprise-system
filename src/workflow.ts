@@ -97,7 +97,8 @@ export function transition(
           count,
           required,
         });
-      if (count < required) return { ...row, approvalProgress: { count, required } };
+      if (count < required)
+        return { ...store.redact(d, model, actor, row), approvalProgress: { count, required } };
     }
     return store.mutate(
       app,

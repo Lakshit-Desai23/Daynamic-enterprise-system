@@ -265,6 +265,49 @@ export class Store {
     const scope = this.rowScope(d, model, actor);
     return !scope || (scope.value !== null && values[scope.field] === scope.value);
   }
+  /**
+   * Fields a person's role may not see (hidden) or change (hidden and read-only). Internal callers
+   * (a role name, automations) see and change every field.
+   */
+  fieldRules(d: Definition, model: string, actor: string | Principal) {
+    const none = { hidden: new Set<string>(), locked: new Set<string>() };
+    if (typeof actor === 'string' || actor.automation) return none;
+    const rules = d.roles
+      .find((r) => r.id === actor.role)
+      ?.permissions.find((p) => p.model === model)?.fields;
+    for (const [id, rule] of Object.entries(rules ?? {})) {
+      none.locked.add(id);
+      if (rule === 'hidden') none.hidden.add(id);
+    }
+    return none;
+  }
+  /** The record as a person may see it: hidden fields are left out. */
+  redact(d: Definition, model: string, actor: string | Principal, row: RecordRow): RecordRow {
+    const { hidden } = this.fieldRules(d, model, actor);
+    if (!hidden.size) return row;
+    return {
+      ...row,
+      values: Object.fromEntries(Object.entries(row.values).filter(([id]) => !hidden.has(id))),
+    };
+  }
+  /** Refuses input that changes a field the person's role may not change. */
+  checkFieldWrites(
+    d: Definition,
+    m: Model,
+    actor: string | Principal,
+    values: Record<string, unknown>,
+    current: Record<string, unknown> = {},
+  ) {
+    const { locked } = this.fieldRules(d, m.id, actor);
+    const plain = (v: unknown) =>
+      JSON.stringify(v === '' || (Array.isArray(v) && !v.length) ? null : (v ?? null));
+    for (const id of locked)
+      assert(
+        !Object.hasOwn(values, id) || plain(values[id]) === plain(current[id]),
+        `Your role cannot change ${m.fields.find((f) => f.id === id)?.name ?? id}.`,
+        403,
+      );
+  }
   /** SQL condition for queries over `records`; a person without a branch sees nothing. */
   scopeSql(d: Definition, model: string, actor: string | Principal) {
     const scope = this.rowScope(d, model, actor);
@@ -283,7 +326,7 @@ export class Store {
     this.authorize(d, model, actor, 'read');
     const row = this.get(app, model, id);
     assert(this.canSee(d, model, actor, row.values), 'Record not found.', 404);
-    return row;
+    return this.redact(d, model, actor, row);
   }
   rawList(app: string, model: string): RecordRow[] {
     return this.tenant(app)
@@ -312,7 +355,9 @@ export class Store {
     const d = this.definition(app);
     this.model(d, model);
     this.authorize(d, model, actor, 'read');
-    return this.rawList(app, model).filter((row) => this.canSee(d, model, actor, row.values));
+    return this.rawList(app, model)
+      .filter((row) => this.canSee(d, model, actor, row.values))
+      .map((row) => this.redact(d, model, actor, row));
   }
   validate(d: Definition, m: Model, values: Record<string, unknown>, id?: string) {
     assert(
@@ -436,6 +481,7 @@ export class Store {
       const m = this.model(d, model);
       this.authorize(d, model, actor, 'create');
       rejectComputedInput(m, values);
+      this.checkFieldWrites(d, m, actor, values);
       let data = structuredClone(values);
       for (const w of d.workflows.filter((w) => w.enabled && w.model === model)) {
         assert(
@@ -467,7 +513,7 @@ export class Store {
       const row = this.get(app, model, id);
       refreshRollups(this, d, model, null, row, actor);
       this.onEvent?.(app, model, row, 'created', actor);
-      return this.get(app, model, id);
+      return this.redact(d, model, actor, this.get(app, model, id));
     });
   }
   update(
@@ -484,6 +530,7 @@ export class Store {
     );
     return this.mutate(app, model, id, expected, actor, (row, d) => {
       rejectComputedInput(this.model(d, model), values);
+      this.checkFieldWrites(d, this.model(d, model), actor, values, row.values);
       for (const w of d.workflows.filter((w) => w.enabled && w.model === model))
         assert(
           values[w.field] === undefined || values[w.field] === row.values[w.field],
@@ -554,7 +601,7 @@ export class Store {
         result.event === 'workflow.transition' ? 'transition' : 'updated',
         actor,
       );
-      return this.get(app, model, id);
+      return this.redact(d, model, actor, this.get(app, model, id));
     });
   }
   delete(app: string, model: string, id: string, expected: number, actor: string | Principal) {

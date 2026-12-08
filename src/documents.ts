@@ -208,7 +208,7 @@ export function documentData(
         `SELECT * FROM records WHERE app=? AND model=? AND json_extract(payload,?)=?${lineScope.sql} ORDER BY created,rowid`,
       )
       .all(d.id, lineModel.id, '$.' + t.lines.relation, id, ...lineScope.args)
-      .map((r) => shown(lineModel, store.decode(r).values));
+      .map((r) => shown(lineModel, store.redact(d, lineModel.id, actor, store.decode(r)).values));
   }
   let profile: Record<string, unknown> | undefined;
   try {

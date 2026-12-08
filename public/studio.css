@@ -3102,3 +3102,21 @@ button svg {
   min-width: 150px;
   font-size: 12px;
 }
+
+.field-access-list {
+  display: grid;
+  gap: 8px;
+}
+.field-access-row {
+  display: grid;
+  grid-template-columns: 1fr 190px;
+  align-items: center;
+  gap: 12px;
+}
+.field-access-row span {
+  display: grid;
+}
+.field-access-row small {
+  color: #7b8a7f;
+  font-weight: 400;
+}

@@ -71,6 +71,18 @@ export function mountRuntime(root, definition, base) {
   const permission = (id) =>
     d.roles.find((r) => r.id === role)?.permissions.find((p) => p.model === id);
   const models = () => d.models.filter((m) => m.enabled && permission(m.id)?.read);
+  const fieldRule = (model, field) => permission(model)?.fields?.[field];
+  // The model as the current role sees it: hidden fields are not shown anywhere.
+  const shownModel = (m) => {
+    if (!m || !Object.values(permission(m.id)?.fields || {}).includes('hidden')) return m;
+    const keep = (id) => fieldRule(m.id, id) !== 'hidden';
+    return {
+      ...m,
+      fields: m.fields.filter((f) => keep(f.id)),
+      screen: { ...m.screen, visible: m.screen.visible.filter(keep) },
+      ...(m.form?.order ? { form: { ...m.form, order: m.form.order.filter(keep) } } : {}),
+    };
+  };
   const endpoint = (model) => `${base}/records/${model}`;
   const flows = (m) => d.workflows.filter((w) => w.enabled && w.model === m.id);
   function notice(message, error = false) {
@@ -213,7 +225,7 @@ export function mountRuntime(root, definition, base) {
     if (!root.querySelector('.rt-search'))
       root.querySelector('.rt-content').innerHTML = '<p class="rt-muted">Loading records…</p>';
     try {
-      const m = d.models.find((m) => m.id === modelId);
+      const m = shownModel(d.models.find((m) => m.id === modelId));
       const params = new URLSearchParams({ page: String(page), size: '50', search, sort });
       const sf = m.fields.find((f) => f.type === 'select');
       if (filter && sf) {
@@ -258,7 +270,7 @@ export function mountRuntime(root, definition, base) {
     }
   }
   function renderRecords() {
-    const m = d.models.find((m) => m.id === modelId),
+    const m = shownModel(d.models.find((m) => m.id === modelId)),
       fields = m.fields.filter((f) => m.screen.visible.includes(f.id));
     const filtered = rows,
       can = permission(modelId);
@@ -346,7 +358,7 @@ export function mountRuntime(root, definition, base) {
       .forEach((b) => (b.onclick = () => edit(rows.find((r) => r.id === b.dataset.open))));
   }
   async function edit(row, overriddenModel = modelId, prefill = {}, afterSave) {
-    const m = d.models.find((m) => m.id === overriddenModel),
+    const m = shownModel(d.models.find((m) => m.id === overriddenModel)),
       can = permission(overriddenModel),
       dialog = document.createElement('dialog'),
       controlled = new Set(flows(m).map((w) => w.field));
@@ -376,7 +388,11 @@ export function mountRuntime(root, definition, base) {
     const input = (f) => {
       const w = flows(m).find((w) => w.field === f.id),
         value = row?.values[f.id] ?? prefill[f.id] ?? (w ? w.initial : ''),
-        disabled = readonly || controlled.has(f.id) || !!(f.formula || f.rollup);
+        disabled =
+          readonly ||
+          controlled.has(f.id) ||
+          !!(f.formula || f.rollup) ||
+          fieldRule(m.id, f.id) === 'readonly';
       const attrs = `name="${f.id}" data-base-disabled="${disabled}" data-base-required="${f.required}" ${f.minimum !== undefined ? 'min="' + f.minimum + '"' : ''} ${f.maximum !== undefined ? 'max="' + f.maximum + '"' : ''} ${disabled ? 'disabled' : ''} ${f.required ? 'required' : ''}`;
       if (f.type === 'boolean')
         return `<select ${attrs}><option value="" ${value === '' ? 'selected' : ''}>Choose…</option><option value="true" ${value === true ? 'selected' : ''}>Yes</option><option value="false" ${value === false ? 'selected' : ''}>No</option></select>`;
@@ -447,7 +463,7 @@ export function mountRuntime(root, definition, base) {
       .map(
         (f) =>
           // A checkbox group cannot sit inside a <label>: a click on the field name would tick the first box.
-          `<${grouped(f) ? `div role="group" class="rt-field-group" aria-labelledby="rt-group-${f.id}"` : 'label'} data-field-wrapper="${f.id}">${grouped(f) ? `<span id="rt-group-${f.id}">${esc(f.name)}${f.required ? ' *' : ''}</span>` : esc(f.name) + (f.required ? ' *' : '')}${input(f)}${controlled.has(f.id) ? '<small>Managed by workflow</small>' : f.rollup ? '<small>Calculated from related records</small>' : f.formula ? '<small>Calculated on the server</small>' : ''}</${grouped(f) ? 'div' : 'label'}>`,
+          `<${grouped(f) ? `div role="group" class="rt-field-group" aria-labelledby="rt-group-${f.id}"` : 'label'} data-field-wrapper="${f.id}">${grouped(f) ? `<span id="rt-group-${f.id}">${esc(f.name)}${f.required ? ' *' : ''}</span>` : esc(f.name) + (f.required ? ' *' : '')}${input(f)}${controlled.has(f.id) ? '<small>Managed by workflow</small>' : fieldRule(m.id, f.id) === 'readonly' ? '<small>Read only for your role</small>' : f.rollup ? '<small>Calculated from related records</small>' : f.formula ? '<small>Calculated on the server</small>' : ''}</${grouped(f) ? 'div' : 'label'}>`,
       )
       .join('')}</div>${
       row
@@ -511,6 +527,7 @@ export function mountRuntime(root, definition, base) {
           controlled.has(f.id) ||
           f.formula ||
           f.rollup ||
+          fieldRule(m.id, f.id) === 'readonly' ||
           dialog.querySelector(`[data-field-wrapper="${f.id}"]`).hidden
         )
           continue;

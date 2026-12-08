@@ -140,6 +140,58 @@ function scopePicker(role, m) {
     )
     .join('')}</select>`;
 }
+/** Summary button for one role's field access on one model. */
+function fieldAccessButton(role, m) {
+  if (role.id === 'admin') return '<span class="muted">All</span>';
+  const p = role.permissions.find((x) => x.model === m.id),
+    rules = Object.values(p?.fields || {}),
+    hidden = rules.filter((r) => r === 'hidden').length,
+    readonly = rules.length - hidden,
+    label =
+      [hidden && `${hidden} hidden`, readonly && `${readonly} read-only`]
+        .filter(Boolean)
+        .join(', ') || 'All fields';
+  return `<button type="button" class="text-button" data-field-access="${role.id}" data-field-access-model="${m.id}" aria-label="${esc(role.name)} field access for ${esc(m.name)}: ${label}" ${p?.read ? '' : 'disabled'}>${label}</button>`;
+}
+/** Lets a role see every field, see some read-only, or not see some at all. */
+function fieldAccessDialog(roleId, modelId) {
+  const role = d.roles.find((r) => r.id === roleId),
+    m = d.models.find((x) => x.id === modelId),
+    p = role.permissions.find((x) => x.model === m.id),
+    locked = (f) => p?.create && f.required && !f.formula && !f.rollup;
+  openDialog(
+    `${role.name}: ${m.name} fields`,
+    'FIELD ACCESS',
+    `<p class="muted">Hidden fields are never sent to people with this role: not in lists, forms, search, reports, exports or printed documents. Read-only fields are shown but cannot be changed. Calculated fields that use a hidden field still show their result.</p><div class="field-access-list">${m.fields
+      .map((f) => {
+        const rule = p?.fields?.[f.id] || '';
+        return `<label class="field-access-row"><span>${esc(f.name)}${locked(f) ? '<small>Required for creating records</small>' : ''}</span><select name="${esc(f.id)}" ${locked(f) ? 'disabled' : ''}>${[
+          ['', 'Can see and edit'],
+          ['readonly', 'Read only'],
+          ['hidden', 'Hidden'],
+        ]
+          .map(
+            ([value, name]) =>
+              `<option value="${value}" ${value === rule ? 'selected' : ''}>${name}</option>`,
+          )
+          .join('')}</select></label>`;
+      })
+      .join('')}</div>`,
+    async (data) => {
+      const rules = Object.fromEntries(
+        m.fields.map((f) => [f.id, data.get(f.id)]).filter(([, rule]) => rule),
+      );
+      await save((n) => {
+        const target = n.roles
+          .find((r) => r.id === role.id)
+          .permissions.find((x) => x.model === m.id);
+        if (Object.keys(rules).length) target.fields = rules;
+        else delete target.fields;
+      });
+      render();
+    },
+  );
+}
 
 function toast(message, error = false) {
   const el = $('#toast');
@@ -258,7 +310,7 @@ function pageDesigner() {
   return `${header('APPLICATION / EXPERIENCE', 'Make it feel like their software.', 'Set the brand, arrange the screens, and see the result.', `<button class="button" data-nav="preview">${icon('play', 15)}Full preview</button>`)}<div class="designer-grid"><section class="designer-controls"><form id="theme-form" class="panel"><div class="section-top"><h2>Brand & appearance</h2>${icon('design', 18)}</div><label>Application name<input name="name" required maxlength="120" value="${esc(d.name)}"></label><label>Brand color<div class="color-field"><input name="primary" type="color" value="${d.theme.primary}"><code>${d.theme.primary}</code></div></label><label>Navigation<select name="navigation"><option value="sidebar" ${d.theme.navigation === 'sidebar' ? 'selected' : ''}>Sidebar navigation</option><option value="top" ${d.theme.navigation === 'top' ? 'selected' : ''}>Top navigation</option></select></label><div class="form-grid"><label>Typeface<select name="font"><option value="sans" ${d.theme.font === 'sans' ? 'selected' : ''}>Modern sans</option><option value="serif" ${d.theme.font === 'serif' ? 'selected' : ''}>Classic serif</option></select></label><label>Density<select name="density"><option value="comfortable" ${d.theme.density === 'comfortable' ? 'selected' : ''}>Comfortable</option><option value="compact" ${d.theme.density === 'compact' ? 'selected' : ''}>Compact</option></select></label></div><label>Corner radius <output>${d.theme.radius}px</output><input type="range" name="radius" min="0" max="24" value="${d.theme.radius}"></label><button class="primary" type="submit">Save appearance ${icon('check', 15)}</button></form>${m ? `<form id="screen-form" class="panel"><h2>Model screens</h2><label>Model<select id="screen-model">${d.models.map((x) => `<option value="${x.id}" ${x.id === m.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label><label>Layout<select name="layout"><option value="table" ${m.screen.layout === 'table' ? 'selected' : ''}>Data table</option><option value="cards" ${m.screen.layout === 'cards' ? 'selected' : ''}>Record cards</option></select></label><fieldset class="checkbox-list"><legend>Visible fields</legend>${m.fields.map((f) => `<label><input name="visible" type="checkbox" value="${f.id}" ${m.screen.visible.includes(f.id) ? 'checked' : ''}>${esc(f.name)}</label>`).join('')}</fieldset><button class="button" type="submit">Save screen</button></form>` : ''}</section><section class="designer-preview"><div class="preview-browser"><span></span><span></span><span></span><div>${esc(d.name)} / live preview</div>${badge('Saved definition', 'green')}</div><div id="client-mount"></div><p class="muted preview-help">This is a working app preview. Record changes here are saved to this workspace.</p></section></div>`;
 }
 function pageRoles() {
-  return `${header('APPLICATION / PERMISSIONS', 'The right access. For each person.', 'Set model permissions, then test them in the client preview.', `<button class="primary" data-action="new-role">${icon('plus', 16)}Add role</button>`)}<div class="warning-note">${icon('users', 19)}<div><strong>Accounts and client memberships are enforced.</strong><p>People sign in with individual accounts. Assign each person to this client workspace below. Owner preview can simulate a role without changing their membership.</p></div></div><div class="roles-grid">${d.roles.map((role) => `<article class="panel role-panel"><div class="section-top"><div class="role-title"><span class="model-avatar">${icon('users', 20)}</span><div><h2>${esc(role.name)}</h2><code>${role.id}</code></div></div>${role.id === 'admin' ? badge('Client admin', 'green') : ''}</div><div class="table-wrap"><table class="permissions-table"><thead><tr><th>MODEL</th>${['read', 'create', 'update', 'delete'].map((p) => `<th>${p.toUpperCase()}</th>`).join('')}<th>RECORDS</th></tr></thead><tbody>${d.models.map((m) => `<tr><td>${esc(m.name)}</td>${['read', 'create', 'update', 'delete'].map((p) => `<td><input type="checkbox" aria-label="${esc(role.name)} ${p} ${esc(m.name)}" data-permission="${p}" data-role="${role.id}" data-permission-model="${m.id}" ${role.permissions.find((x) => x.model === m.id)?.[p] ? 'checked' : ''}></td>`).join('')}<td>${scopePicker(role, m)}</td></tr>`).join('')}</tbody></table></div><p class="role-note">Missing permissions default to deny. Workflow actions also check their allowed roles.</p></article>`).join('')}</div>`;
+  return `${header('APPLICATION / PERMISSIONS', 'The right access. For each person.', 'Set model permissions, then test them in the client preview.', `<button class="primary" data-action="new-role">${icon('plus', 16)}Add role</button>`)}<div class="warning-note">${icon('users', 19)}<div><strong>Accounts and client memberships are enforced.</strong><p>People sign in with individual accounts. Assign each person to this client workspace below. Owner preview can simulate a role without changing their membership.</p></div></div><div class="roles-grid">${d.roles.map((role) => `<article class="panel role-panel"><div class="section-top"><div class="role-title"><span class="model-avatar">${icon('users', 20)}</span><div><h2>${esc(role.name)}</h2><code>${role.id}</code></div></div>${role.id === 'admin' ? badge('Client admin', 'green') : ''}</div><div class="table-wrap"><table class="permissions-table"><thead><tr><th>MODEL</th>${['read', 'create', 'update', 'delete'].map((p) => `<th>${p.toUpperCase()}</th>`).join('')}<th>RECORDS</th><th>FIELDS</th></tr></thead><tbody>${d.models.map((m) => `<tr><td>${esc(m.name)}</td>${['read', 'create', 'update', 'delete'].map((p) => `<td><input type="checkbox" aria-label="${esc(role.name)} ${p} ${esc(m.name)}" data-permission="${p}" data-role="${role.id}" data-permission-model="${m.id}" ${role.permissions.find((x) => x.model === m.id)?.[p] ? 'checked' : ''}></td>`).join('')}<td>${scopePicker(role, m)}</td><td>${fieldAccessButton(role, m)}</td></tr>`).join('')}</tbody></table></div><p class="role-note">Missing permissions default to deny. Workflow actions also check their allowed roles.</p></article>`).join('')}</div>`;
 }
 function pagePreview() {
   return `${header('APPLICATION / PREVIEW', 'Meet your client’s next workspace.', 'A live app, generated from your saved definition.', `<button class="button" data-nav="designer">${icon('design', 16)}Customize</button><button class="primary" data-nav="build">${icon('box', 16)}Build this app</button>`)}<div class="preview-browser"><span></span><span></span><span></span><div>localhost / ${esc(slug(d.name))}</div>${badge('Live preview', 'green')}</div><div id="client-mount"></div>`;
@@ -463,6 +515,7 @@ function render() {
           p.update = false;
           p.delete = false;
           delete p.scope;
+          delete p.fields;
         }
         if (el.dataset.permission !== 'read' && el.checked) p.read = true;
       });
@@ -470,6 +523,12 @@ function render() {
     }
   });
   sessionControls(document.querySelector('.studio-body'));
+  document
+    .querySelectorAll('[data-field-access]')
+    .forEach(
+      (b) =>
+        (b.onclick = () => fieldAccessDialog(b.dataset.fieldAccess, b.dataset.fieldAccessModel)),
+    );
   if (tab === 'roles') {
     const section = document.createElement('section');
     section.className = 'panel members-panel';
@@ -769,6 +828,12 @@ function fieldDialog(id) {
         target.fields = target.fields.filter((x) => x.id !== f.id);
         target.screen.visible = target.screen.visible.filter((x) => x !== f.id);
         if (target.form) target.form.order = target.form.order.filter((id) => id !== f.id);
+        for (const r of n.roles)
+          for (const p of r.permissions)
+            if (p.model === m.id && p.fields) {
+              delete p.fields[f.id];
+              if (!Object.keys(p.fields).length) delete p.fields;
+            }
         forgetInDocuments(n, m.id, f.id);
       });
       dialog.close();

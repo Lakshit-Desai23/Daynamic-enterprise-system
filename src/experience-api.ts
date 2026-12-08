@@ -96,7 +96,18 @@ export function pageData(store: Store, d: Definition, actor: string | Principal,
   return {
     ...page,
     widgets: page.widgets
-      .filter((w) => w.kind === 'text' || readable(d, actor, w.model!))
+      // A widget built on a field hidden from the role is left out for that role.
+      .filter(
+        (w) =>
+          w.kind === 'text' ||
+          (readable(d, actor, w.model!) &&
+            ![
+              w.field,
+              w.group,
+              w.filter?.field,
+              d.models.find((m) => m.id === w.model)?.fields[0]?.id,
+            ].some((id) => id && store.fieldRules(d, w.model!, actor).hidden.has(id))),
+      )
       .map((w) => {
         if (w.kind === 'text') return w;
         const { sql, args } = filteredWhere(store, d, w.model!, actor, w.filter);
@@ -222,6 +233,12 @@ export function runRecordAction(
       );
       return JSON.parse(previous.result as string);
     }
+    const { hidden } = store.fieldRules(d, model, actor);
+    assert(
+      !action.steps.some((step) => step.values.some((v) => v.source && hidden.has(v.source))),
+      'This button copies a field your role cannot see.',
+      403,
+    );
     let source = store.get(d.id, model, record);
     assert(
       source.revision === input.revision,
@@ -256,7 +273,10 @@ export function runRecordAction(
         created.push({ model: step.model, id: row.id });
       }
     }
-    const result = { record: store.get(d.id, model, record), created };
+    const result = {
+      record: store.redact(d, model, actor, store.get(d.id, model, record)),
+      created,
+    };
     store
       .tenant(d.id)
       .prepare('INSERT INTO local_action_runs VALUES (?,?,?,?,?)')
@@ -372,6 +392,10 @@ export async function experienceApi(
   }
   assert(model && id, 'Choose an attachment record.');
   store.read(d.id, model, id, actor);
+  // Files held in fields hidden from the role are neither listed nor downloadable.
+  const hiddenFiles = new Set(
+    [...store.fieldRules(d, model, actor).hidden].map((f) => store.get(d.id, model, id).values[f]),
+  );
   assert(
     d.models.find((m) => m.id === model)?.attachments ||
       d.models
@@ -390,7 +414,8 @@ export async function experienceApi(
           .prepare(
             'SELECT id,name,mime,size,at FROM attachments WHERE app=? AND model=? AND record=? ORDER BY at',
           )
-          .all(d.id, model, id),
+          .all(d.id, model, id)
+          .filter((file) => !hiddenFiles.has(file.id)),
       );
       return true;
     }
@@ -398,7 +423,7 @@ export async function experienceApi(
       .tenant(d.id)
       .prepare('SELECT * FROM attachments WHERE app=? AND model=? AND record=? AND id=?')
       .get(d.id, model, id, download);
-    assert(file, 'File not found.', 404);
+    assert(file && !hiddenFiles.has(file.id), 'File not found.', 404);
     // Only sniffed raster images are shown inline, in a sandbox; everything else downloads.
     if (url.searchParams.get('inline') === '1' && imageTypes.includes(String(file.mime))) {
       res.writeHead(200, {

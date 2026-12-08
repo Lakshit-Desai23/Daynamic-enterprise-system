@@ -143,6 +143,25 @@ export function validateDefinition(input: unknown): Definition {
           `${role.name}: record access needs a team-member field (own records) or a text/select field (branch).`,
         );
       }
+      if (p.fields !== undefined) {
+        const m = d.models.find((m) => m.id === p.model)!;
+        assert(
+          p.fields &&
+            typeof p.fields === 'object' &&
+            !Array.isArray(p.fields) &&
+            Object.entries(p.fields).every(
+              ([id, rule]) =>
+                m.fields.some((f) => f.id === id) && ['hidden', 'readonly'].includes(rule),
+            ),
+          `${role.name}: invalid field access for ${m.name}.`,
+        );
+        assert(role.id !== 'admin', 'Administrators always see and edit every field.');
+        for (const f of m.fields)
+          assert(
+            !p.create || !p.fields[f.id] || !f.required || !!f.formula || !!f.rollup,
+            `${role.name} creates ${m.name} records, so the required field ${f.name} cannot be hidden or read-only for it.`,
+          );
+      }
     }
   }
   for (const w of d.workflows) {
