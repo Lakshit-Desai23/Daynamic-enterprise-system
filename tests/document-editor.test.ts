@@ -75,3 +75,18 @@ test('accent colours and duplicated templates are validated with the definition'
   d.documents.at(-1).accent = 'blue';
   assert.throws(() => validateDefinition(d), /accent colour/);
 });
+
+test('letter placeholders must name fields, and print escaped values', () => {
+  const d: any = erp();
+  invoice(d).terms = 'Dear {party.company}, pay {balance} to {company}.';
+  validateDefinition(d);
+  invoice(d).terms = 'Dear {party.nickname},';
+  assert.throws(() => validateDefinition(d), /\{party\.nickname\}, which is not a field/);
+  invoice(d).terms = 'Total {missing}';
+  assert.throws(() => validateDefinition(d), /\{missing\}/);
+  const t = { ...invoice(d), terms: 'Dear {party.company}, for {company}.' };
+  const data = sampleDocument(d, t, { company: 'A & <B>' });
+  data.party!.values.company = '<script>x</script>';
+  const html = documentHtml(d, data);
+  assert.match(html, /Dear &lt;script&gt;x&lt;\/script&gt;, for A &amp; &lt;B&gt;\./);
+});

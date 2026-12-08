@@ -46,16 +46,21 @@ export function validateDocuments(d: Definition) {
       );
     assert(fieldList(m, t.details, 30), `${t.name}: invalid detail fields.`);
     assert(fieldList(m, t.totals, 12), `${t.name}: invalid total fields.`);
-    if (t.party) {
-      const link = m.fields.find((f) => f.id === t.party!.relation && f.type === 'relation'),
+    const targets: Record<string, Model | undefined> = {};
+    for (const key of ['party', 'reference'] as const) {
+      const box = t[key];
+      if (!box) continue;
+      const link = m.fields.find((f) => f.id === box.relation && f.type === 'relation'),
         target = link && d.models.find((x) => x.id === link.relation);
       assert(
         target &&
-          t.party.fields.length > 0 &&
-          fieldList(target, t.party.fields, 10) &&
-          (t.party.title === undefined || text(t.party.title, 60)),
-        `${t.name}: choose a relationship and the fields to print for the other party.`,
+          Array.isArray(box.fields) &&
+          box.fields.length > 0 &&
+          fieldList(target, box.fields, 10) &&
+          (box.title === undefined || text(box.title, 60)),
+        `${t.name}: choose a relationship and the fields to print for the ${key === 'party' ? 'other party' : 'second box'}.`,
       );
+      targets[key] = target;
     }
     if (t.lines) {
       const lines = d.models.find((x) => x.id === t.lines!.model);
@@ -73,6 +78,12 @@ export function validateDocuments(d: Definition) {
       t.terms === undefined || (typeof t.terms === 'string' && t.terms.length <= 2000),
       `${t.name}: terms can have at most 2000 characters.`,
     );
+    for (const [, scope, id] of (t.terms ?? '').matchAll(/\{(?:(party|reference)\.)?([^{}]*)\}/g))
+      assert(
+        (!scope && id === 'company') ||
+          (scope ? targets[scope] : m)?.fields.some((f) => f.id === id),
+        `${t.name}: the terms use {${scope ? scope + '.' : ''}${id}}, which is not a field of the ${scope === 'party' ? 'other party' : scope === 'reference' ? 'second box' : 'form'}.`,
+      );
     assert(
       t.accent === undefined || (typeof t.accent === 'string' && /^#[0-9a-f]{6}$/i.test(t.accent)),
       `${t.name}: the accent colour must look like #176b52.`,
@@ -181,22 +192,25 @@ export function documentData(
             : values[f.id],
       ]),
     );
-  let party: { model: string; title?: string; values: Record<string, unknown> } | null = null;
-  if (t.party) {
-    const link = m.fields.find((f) => f.id === t.party!.relation)!,
-      target = d.models.find((x) => x.id === link.relation)!,
-      value = row.values[link.id];
-    if (typeof value === 'string' && readable(d, actor, target.id))
-      try {
-        party = {
-          model: target.id,
-          title: t.party.title,
-          values: shown(target, store.read(d.id, target.id, value, actor, d).values),
-        };
-      } catch {
-        party = null;
-      }
-  }
+  // The other party and the second box: a related record the person may read, or nothing.
+  const box = (spec: DocumentTemplate['party']) => {
+    if (!spec) return null;
+    const link = m.fields.find((f) => f.id === spec.relation),
+      target = link && d.models.find((x) => x.id === link.relation),
+      value = link && row.values[link.id];
+    if (!target || typeof value !== 'string' || !readable(d, actor, target.id)) return null;
+    try {
+      return {
+        model: target.id,
+        title: spec.title,
+        values: shown(target, store.read(d.id, target.id, value, actor, d).values),
+      };
+    } catch {
+      return null;
+    }
+  };
+  const party = box(t.party),
+    reference = box(t.reference);
   let lines: Record<string, unknown>[] | null = null;
   if (t.lines && readable(d, actor, t.lines.model)) {
     const lineModel = d.models.find((x) => x.id === t.lines!.model)!,
@@ -221,6 +235,7 @@ export function documentData(
     template: t,
     record: { id: row.id, values: shown(m, row.values), updatedAt: row.updatedAt },
     party,
+    reference,
     lines,
     company: profile ? (JSON.parse(profile.profile as string) as Record<string, string>) : {},
     generatedAt: new Date().toISOString(),

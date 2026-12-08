@@ -1575,6 +1575,44 @@ const erpDocuments: Record<string, DocumentTemplate[]> = {
     },
   ],
 };
+const hrmsDocuments: Record<string, DocumentTemplate[]> = {
+  payroll: [
+    {
+      id: 'salary_slip',
+      name: 'Salary slip',
+      model: 'payroll_items',
+      roles: ['admin', 'payroll_manager', 'payroll_reviewer'],
+      title: 'SALARY SLIP',
+      party: {
+        relation: 'employee',
+        title: 'Employee',
+        fields: ['name', 'full_name', 'job_title', 'department', 'location'],
+      },
+      reference: { relation: 'run', title: 'Pay period', fields: ['name', 'start', 'end'] },
+      details: [],
+      totals: ['base', 'allowances', 'gross', 'deductions', 'net'],
+      terms:
+        'Net pay is gross earnings less the configured deductions. This is a computer-generated salary slip and needs no signature.',
+    },
+    {
+      id: 'offer_letter',
+      name: 'Offer letter',
+      model: 'salary_structures',
+      roles: ['admin', 'payroll_manager'],
+      title: 'OFFER LETTER',
+      number: 'name',
+      party: {
+        relation: 'employee',
+        title: 'To',
+        fields: ['full_name', 'job_title', 'department', 'location'],
+      },
+      details: ['effective_from'],
+      totals: ['base', 'allowances', 'gross', 'deductions', 'net'],
+      terms:
+        'Dear {party.full_name},\n\nWe are pleased to offer you the position of {party.job_title} at {company}, with effect from {effective_from}. Your monthly compensation is set out above. Statutory deductions apply as per law.\n\nPlease sign and return a copy of this letter to accept the offer.\n\nFor {company}\nAuthorised signatory',
+    },
+  ],
+};
 const realEstateDocuments: Record<string, DocumentTemplate[]> = {
   bookings: [
     {
@@ -1617,7 +1655,7 @@ const realEstateDocuments: Record<string, DocumentTemplate[]> = {
   ],
 };
 const packs = [
-  hrms(),
+  withDocuments(hrms(), hrmsDocuments),
   withDocuments(erp(), erpDocuments),
   srm(),
   withDocuments(realEstate(), realEstateDocuments),

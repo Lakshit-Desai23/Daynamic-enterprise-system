@@ -51,9 +51,27 @@ export function documentHtml(definition, data) {
     money = formatter(data.company.currency),
     values = data.record.values,
     show = (m, id, source) => formatValue(field(m, id), source[id], money),
-    partyModel = data.party && definition.models.find((m) => m.id === data.party.model),
     lineModel = t.lines && definition.models.find((m) => m.id === t.lines.model),
     numeric = (m, id) => ['number', 'currency'].includes(field(m, id)?.type);
+  // One box of a related record (the other party, or the second box), or nothing.
+  const box = (related, spec, fallback) => {
+    if (!related || !spec) return '';
+    const m = definition.models.find((x) => x.id === related.model);
+    return `<div><h2>${esc(related.title || m?.name || fallback)}</h2><dl>${spec.fields
+      .map((id) => `<dt>${esc(field(m, id)?.name)}</dt><dd>${show(m, id, related.values)}</dd>`)
+      .join('')}</dl></div>`;
+  };
+  // {field}, {party.field}, {reference.field} and {company} in the terms print the values.
+  const fill = (text) =>
+    esc(text).replace(/\{(?:(party|reference)\.)?([a-z][a-z0-9_]*)\}/g, (token, scope, id) => {
+      if (!scope && id === 'company') return esc(company);
+      const related = scope ? data[scope] : null,
+        m = scope ? related && definition.models.find((x) => x.id === related.model) : model;
+      if (scope && !related) return '—';
+      return m?.fields.some((f) => f.id === id)
+        ? show(m, id, scope ? related.values : values)
+        : token;
+    });
   const company = data.company.company || definition.name,
     // The accent colour is validated as #rrggbb on the server; anything else falls back.
     accent = /^#[0-9a-f]{6}$/i.test(t.accent || '') ? t.accent : '#176b52';
@@ -70,7 +88,7 @@ header{display:flex;justify-content:space-between;gap:24px;border-bottom:2px sol
 .title h1{margin:0;font-size:20px;letter-spacing:.06em;color:${accent}}
 .title dl{margin:6px 0 0;display:grid;grid-template-columns:auto auto;gap:2px 12px;justify-content:end}
 dt{color:#6b7a72}dd{margin:0;font-weight:600}
-.meta{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:18px 0}
+.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:24px;margin:18px 0}
 .meta h2{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:#6b7a72;margin:0 0 6px}
 .meta dl{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0}
 table{width:100%;border-collapse:collapse;margin-top:6px}
@@ -86,22 +104,17 @@ footer{margin-top:26px;color:#8a978f;font-size:10.5px;display:flex;justify-conte
 </style></head><body><main class="doc">
 <header><div class="company"><strong>${esc(company)}</strong>${data.company.address ? `<div>${esc(data.company.address)}</div>` : ''}${data.company.email ? `<div>${esc(data.company.email)}</div>` : ''}</div>
 <div class="title"><h1>${esc(t.title)}</h1><dl>${t.number ? `<dt>No.</dt><dd>${show(model, t.number, values)}</dd>` : ''}${t.date ? `<dt>Date</dt><dd>${show(model, t.date, values)}</dd>` : ''}</dl></div></header>
-<section class="meta">${
-    data.party
-      ? `<div><h2>${esc(data.party.title || partyModel?.name || 'Party')}</h2><dl>${t.party.fields
-          .map(
-            (id) =>
-              `<dt>${esc(field(partyModel, id)?.name)}</dt><dd>${show(partyModel, id, data.party.values)}</dd>`,
-          )
-          .join('')}</dl></div>`
-      : '<div></div>'
-  }${
+<section class="meta">${[
+    box(data.party, t.party, 'Party'),
+    box(data.reference, t.reference, 'Reference'),
     t.details.length
       ? `<div><h2>Details</h2><dl>${t.details
           .map((id) => `<dt>${esc(field(model, id)?.name)}</dt><dd>${show(model, id, values)}</dd>`)
           .join('')}</dl></div>`
-      : ''
-  }</section>${
+      : '',
+  ]
+    .filter(Boolean)
+    .join('')}}</section>${
     data.lines
       ? `<table><thead><tr><th>#</th>${t.lines.columns
           .map(
@@ -133,7 +146,7 @@ footer{margin-top:26px;color:#8a978f;font-size:10.5px;display:flex;justify-conte
           )
           .join('')}</table>`
       : ''
-  }${t.terms ? `<div class="terms">${esc(t.terms)}</div>` : ''}
+  }${t.terms ? `<div class="terms">${fill(t.terms)}</div>` : ''}
 <footer><span>${esc(company)}</span><span>Generated ${esc(new Date(data.generatedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}</span></footer>
 </main></body></html>`;
 }

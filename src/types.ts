@@ -196,10 +196,16 @@ export type DocumentTemplate = {
   date?: string;
   /** The other party (customer, supplier, buyer) through a relationship field. */
   party?: { relation: string; title?: string; fields: string[] };
+  /** A second related record printed in its own box, such as the pay period of a salary slip. */
+  reference?: { relation: string; title?: string; fields: string[] };
   details: string[];
   /** Child records printed as a table, such as invoice lines. */
   lines?: { model: string; relation: string; columns: string[] };
   totals: string[];
+  /**
+   * Printed at the bottom. {field}, {party.field}, {reference.field} and {company} are replaced
+   * by the printed values, so the text can be a letter.
+   */
   terms?: string;
   /** Only records matching this condition can be printed, such as status not Draft. */
   condition?: Condition;

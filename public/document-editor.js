@@ -6,7 +6,7 @@ const option = (id, name, value) =>
   `<option value="${esc(id)}" ${id === value ? 'selected' : ''}>${esc(name)}</option>`;
 const newId = () => 'doc_' + crypto.randomUUID().replaceAll('-', '').slice(0, 12);
 const defaultAccent = '#176b52';
-const limits = { details: 30, totals: 12, party: 10, columns: 8 };
+const limits = { details: 30, totals: 12, party: 10, reference: 10, columns: 8 };
 const operators = [
   ['eq', 'is'],
   ['neq', 'is not'],
@@ -19,14 +19,15 @@ const operators = [
  */
 export function forgetInDocuments(n, modelId, fieldId) {
   if (!n.documents) return;
-  const link = (t) =>
-    t.party &&
-    n.models.find((m) => m.id === t.model)?.fields.find((f) => f.id === t.party.relation);
+  const boxes = ['party', 'reference'];
+  const link = (t, key) =>
+    t[key] && n.models.find((m) => m.id === t.model)?.fields.find((f) => f.id === t[key].relation);
   if (!fieldId) {
     n.documents = n.documents.filter((t) => t.model !== modelId);
     for (const t of n.documents) {
       if (t.lines?.model === modelId) delete t.lines;
-      if (t.party && (!link(t) || link(t).relation === modelId)) delete t.party;
+      for (const key of boxes)
+        if (t[key] && (!link(t, key) || link(t, key).relation === modelId)) delete t[key];
     }
     return;
   }
@@ -38,7 +39,7 @@ export function forgetInDocuments(n, modelId, fieldId) {
       if (t.number === fieldId) delete t.number;
       if (t.date === fieldId) delete t.date;
       if (t.condition?.field === fieldId) delete t.condition;
-      if (t.party?.relation === fieldId) delete t.party;
+      for (const key of boxes) if (t[key]?.relation === fieldId) delete t[key];
     }
     if (t.lines?.model === modelId) {
       if (t.lines.relation === fieldId) delete t.lines;
@@ -47,10 +48,11 @@ export function forgetInDocuments(n, modelId, fieldId) {
         if (!t.lines.columns.length) delete t.lines;
       }
     }
-    if (t.party && link(t)?.relation === modelId) {
-      t.party.fields = without(t.party.fields);
-      if (!t.party.fields.length) delete t.party;
-    }
+    for (const key of boxes)
+      if (t[key] && link(t, key)?.relation === modelId) {
+        t[key].fields = without(t[key].fields);
+        if (!t[key].fields.length) delete t[key];
+      }
   }
 }
 
@@ -105,15 +107,17 @@ export function sampleDocument(d, t, company = {}) {
   const m = d.models.find((x) => x.id === t.model),
     values = sampleValues(d, m);
   if (t.number) values[t.number] = 'SAMPLE-001';
-  const link = t.party && m?.fields.find((f) => f.id === t.party.relation),
-    partyModel = link && d.models.find((x) => x.id === link.relation),
-    lineModel = t.lines && d.models.find((x) => x.id === t.lines.model);
+  const related = (spec) => {
+    const link = spec && m?.fields.find((f) => f.id === spec.relation),
+      target = link && d.models.find((x) => x.id === link.relation);
+    return target ? { model: target.id, title: spec.title, values: sampleValues(d, target) } : null;
+  };
+  const lineModel = t.lines && d.models.find((x) => x.id === t.lines.model);
   return {
     template: t,
     record: { id: 'sample', values, updatedAt: new Date().toISOString() },
-    party: partyModel
-      ? { model: partyModel.id, title: t.party.title, values: sampleValues(d, partyModel) }
-      : null,
+    party: related(t.party),
+    reference: related(t.reference),
     lines: lineModel ? [0, 1, 2].map((i) => sampleValues(d, lineModel, i)) : null,
     company: { company: d.name, address: 'Your address from the company profile', ...company },
     generatedAt: new Date().toISOString(),
@@ -149,11 +153,11 @@ export function documentEditor(d, existing, save, done) {
     alert = el.querySelector('[role="alert"]');
   const model = () => d.models.find((m) => m.id === draft.model);
   const fieldName = (m, id) => m?.fields.find((f) => f.id === id)?.name ?? id;
-  const partyLink = () => draft.party && model()?.fields.find((f) => f.id === draft.party.relation);
-  const partyModel = () => {
-    const link = partyLink();
+  const boxModel = (key) => {
+    const link = draft[key] && model()?.fields.find((f) => f.id === draft[key].relation);
     return link && d.models.find((m) => m.id === link.relation);
   };
+  const partyModel = () => boxModel('party');
   const lineModel = () => draft.lines && d.models.find((m) => m.id === draft.lines.model);
   const children = () =>
     d.models.flatMap((child) =>
@@ -168,6 +172,7 @@ export function documentEditor(d, existing, save, done) {
     details: () => [model(), draft.details],
     totals: () => [model(), draft.totals],
     party: () => [partyModel(), draft.party?.fields],
+    reference: () => [boxModel('reference'), draft.reference?.fields],
     columns: () => [lineModel(), draft.lines?.columns],
   };
 
@@ -207,10 +212,11 @@ export function documentEditor(d, existing, save, done) {
       .map((f) => option(f.id, f.name, draft.date))
       .join('')}</select></label></div></section>
 <section><h3>Other party</h3><p class="muted">The customer, supplier or buyer, read through a relationship.</p><div class="doc-grid"><label>Relationship<select name="party"><option value="">No other party</option>${relations.map((f) => option(f.id, f.name, draft.party?.relation)).join('')}</select></label>${draft.party ? `<label>Box heading<input name="partyTitle" maxlength="60" value="${esc(draft.party.title || '')}" placeholder="${esc(partyModel()?.name || '')}"></label>` : ''}</div>${draft.party ? picker('party', 'Fields printed for the other party (up to 10).') : ''}</section>
+<section><h3>Second box (optional)</h3><p class="muted">Another related record in its own box, such as the pay period of a salary slip.</p><div class="doc-grid"><label>Relationship<select name="reference"><option value="">No second box</option>${relations.map((f) => option(f.id, f.name, draft.reference?.relation)).join('')}</select></label>${draft.reference ? `<label>Box heading<input name="referenceTitle" maxlength="60" value="${esc(draft.reference.title || '')}" placeholder="${esc(boxModel('reference')?.name || '')}"></label>` : ''}</div>${draft.reference ? picker('reference', 'Fields printed in the second box (up to 10).') : ''}</section>
 <section><h3>Details</h3>${picker('details', 'Fields printed beside the other party (up to 30).')}</section>
 <section><h3>Line items</h3><label>Table of related records<select name="lines"><option value="">No table</option>${kids.map((k) => option(k.key, k.name, draft.lines ? draft.lines.model + ':' + draft.lines.relation : '')).join('')}</select></label>${kids.length ? '' : `<p class="muted">No other form is linked to ${esc(m.name)} yet.</p>`}${draft.lines ? picker('columns', 'Columns (up to 8). Numbers and amounts align right.') : ''}</section>
 <section><h3>Totals</h3>${picker('totals', 'Printed under the table; the last row is shown in bold (up to 12).')}</section>
-<section><h3>Terms and notes</h3><label>Printed at the bottom<textarea name="terms" maxlength="2000">${esc(draft.terms || '')}</textarea></label></section>
+<section><h3>Terms, notes or letter text</h3><p class="muted">Insert values with {field_id}, {party.field_id}, {reference.field_id} or {company}, for example: Dear {party.full_name},</p><label>Printed at the bottom<textarea name="terms" maxlength="2000">${esc(draft.terms || '')}</textarea></label></section>
 <section><h3>Print only when</h3><div class="doc-grid"><label>Field<select name="conditionField"><option value="">Always available</option>${m.fields.map((f) => option(f.id, f.name, draft.condition?.field)).join('')}</select></label>${draft.condition ? `<label>Condition<select name="conditionOperator">${operators.map(([id, name]) => option(id, name, draft.condition.operator)).join('')}</select></label>${conditionValue(m)}` : ''}</div></section>`;
   }
 
@@ -239,6 +245,7 @@ export function documentEditor(d, existing, save, done) {
     else if (t.name === 'title') draft.title = t.value;
     else if (t.name === 'terms') draft.terms = t.value;
     else if (t.name === 'partyTitle') draft.party.title = t.value;
+    else if (t.name === 'referenceTitle') draft.reference.title = t.value;
     else if (t.name === 'accent') draft.accent = t.value;
     else if (t.name === 'conditionValue' && t.tagName === 'INPUT') draft.condition.value = t.value;
     else return;
@@ -263,14 +270,14 @@ export function documentEditor(d, existing, save, done) {
     else if (t.name === 'number' || t.name === 'date') {
       if (t.value) draft[t.name] = t.value;
       else delete draft[t.name];
-    } else if (t.name === 'party') {
-      if (!t.value) delete draft.party;
+    } else if (t.name === 'party' || t.name === 'reference') {
+      if (!t.value) delete draft[t.name];
       else {
         const target = d.models.find(
             (x) => x.id === model().fields.find((f) => f.id === t.value).relation,
           ),
           first = target?.fields.find((f) => f.type !== 'relation') ?? target?.fields[0];
-        draft.party = { relation: t.value, fields: first ? [first.id] : [] };
+        draft[t.name] = { relation: t.value, fields: first ? [first.id] : [] };
       }
     } else if (t.name === 'lines') {
       if (!t.value) delete draft.lines;
@@ -341,7 +348,10 @@ export function documentEditor(d, existing, save, done) {
       return (alert.textContent = 'Choose at least one field for the other party.');
     if (t.lines && !t.lines.columns.length)
       return (alert.textContent = 'Choose at least one column for the line items.');
-    if (t.party && !t.party.title?.trim()) delete t.party.title;
+    if (t.reference && !t.reference.fields.length)
+      return (alert.textContent = 'Choose at least one field for the second box.');
+    for (const key of ['party', 'reference'])
+      if (t[key] && !t[key].title?.trim()) delete t[key].title;
     if (!t.terms?.trim()) delete t.terms;
     if (!t.accent || t.accent.toLowerCase() === defaultAccent) delete t.accent;
     const button = el.querySelector('[type="submit"]');

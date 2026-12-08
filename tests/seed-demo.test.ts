@@ -5,7 +5,8 @@ import { Auth } from '../src/auth.ts';
 import type { Principal } from '../src/auth.ts';
 import { setupExperience } from '../src/experience-api.ts';
 import { documentData } from '../src/documents.ts';
-import { seedErp, seedRealEstate } from '../scripts/seed-demo.ts';
+import { seedErp, seedHrms, seedRealEstate } from '../scripts/seed-demo.ts';
+import { documentHtml } from '../public/documents.js';
 
 test('demo data fills a Real Estate and an ERP workspace and can run twice safely', async (t) => {
   const store = new Store();
@@ -67,4 +68,32 @@ test('demo data fills a Real Estate and an ERP workspace and can run twice safel
       .get()!.branch,
     'Vapi',
   );
+});
+
+test('the HRMS demo prints salary slips and an offer letter', async () => {
+  const store = new Store();
+  setupExperience(store);
+  const auth = new Auth(store);
+  const result = await seedHrms(store, auth);
+  assert.ok(result.created && result.records > 20);
+  assert.equal((await seedHrms(store, auth)).created, false);
+  const d = store.apps().find((a) => a.name === 'Demo – Sunrise Textiles')!;
+  const item = store.rawList(d.id, 'payroll_items').find((r) => r.values.net === 37600)!;
+  const slip = documentData(store, d, 'admin', 'payroll_items', item.id, 'salary_slip');
+  assert.equal(slip.party?.values.full_name, 'Rakesh Patel');
+  assert.match(String(slip.reference?.values.name), /^PAY-2026-1[01]$/);
+  const slipHtml = documentHtml(d, slip);
+  assert.match(slipHtml, /Pay period/);
+  assert.match(slipHtml, /37,600/);
+  const offer = store
+    .rawList(d.id, 'salary_structures')
+    .find((r) => r.values.name === 'SAL-EMP-005')!;
+  const letter = documentHtml(
+    d,
+    documentData(store, d, 'admin', 'salary_structures', offer.id, 'offer_letter'),
+  );
+  assert.match(letter, /Dear Dhruv Trivedi,/);
+  assert.match(letter, /position of Junior designer at Sunrise Textiles Pvt\. Ltd\./);
+  assert.match(letter, /with effect from 4 Jan 2027/);
+  assert.ok(!/\{[a-z_.]+\}/.test(letter), 'every placeholder is filled');
 });
