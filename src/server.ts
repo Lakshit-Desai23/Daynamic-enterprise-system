@@ -32,6 +32,7 @@ import { acquireRuntimeLock } from './runtime-lock.ts';
 import { previewPackInstall } from './business-packs.ts';
 import { AutoBackup } from './auto-backup.ts';
 import { AuditRetention } from './audit-retention.ts';
+import { Plans } from './plans.ts';
 import { ApiKeys, Webhooks, apiManagement, publicApi, setupPublicApi } from './public-api.ts';
 
 const directory = resolve(
@@ -69,6 +70,8 @@ const autoBackup = new AutoBackup(
 );
 if (process.env.FORMA_AUTO_BACKUP !== 'off') autoBackup.start();
 const retention = new AuditRetention(store);
+// Plans: limits per client workspace, and pausing a workspace. Payment is handled elsewhere.
+const plans = new Plans(store);
 retention.start();
 const server = createServer(async (req, res) => {
   try {
@@ -187,6 +190,29 @@ const server = createServer(async (req, res) => {
       else assert(req.method === 'GET', 'Method not allowed.', 405);
       return json(res, await autoBackup.status());
     }
+    if (path.startsWith('/api/admin/')) {
+      assert(identity.studioAdmin, 'Owner access required.', 403);
+      const [, , , kind, id] = path.split('/');
+      if (kind === 'overview' && req.method === 'GET') return json(res, plans.overview());
+      const data = req.method === 'GET' ? {} : await body(req);
+      if (kind === 'workspaces' && id && req.method === 'PUT') {
+        plans.assign(id, data, identity.id);
+        return json(res, plans.overview());
+      }
+      if (kind === 'plans' && !id && req.method === 'POST') {
+        plans.savePlan(data);
+        return json(res, plans.overview(), 201);
+      }
+      if (kind === 'plans' && id && req.method === 'PUT') {
+        plans.savePlan(data, id);
+        return json(res, plans.overview());
+      }
+      if (kind === 'plans' && id && req.method === 'DELETE') {
+        plans.removePlan(id);
+        return json(res, plans.overview());
+      }
+      assert(false, 'Endpoint not found.', 404);
+    }
     if (path === '/api/audit-retention') {
       assert(identity.studioAdmin, 'Owner access required.', 403);
       if (req.method === 'PUT') {
@@ -264,6 +290,7 @@ const server = createServer(async (req, res) => {
     const [, app, resource, model, id, operation] = match,
       principal = auth.principal(identity, app, req),
       d = store.definition(app);
+    if (!identity.studioAdmin) store.checkActive?.(app);
     assert(
       !isPackEditor(d) || identity.studioAdmin,
       'Pack editors are available to studio owners only.',

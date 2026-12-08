@@ -9,6 +9,7 @@ import { editRecordPolicies } from './record-policies.js';
 import { mountBusinessPacks } from './business-packs.js';
 import { mountAutomationStudio } from './automation-studio.js';
 import { mountApiStudio } from './api-studio.js';
+import { mountAdmin } from './admin-studio.js';
 import { mountInbox, mountConnector } from './automation-runtime.js';
 import { mountCalculationEditor } from './calculations.js';
 import { ensureAuthenticated, currentUser, sessionControls, authFetch } from './auth.js';
@@ -84,6 +85,7 @@ const tabs = [
   ['notifications', 'Notifications', 'activity'],
   ['integrations', 'Integrations', 'settings'],
   ['api', 'API & webhooks', 'code'],
+  ['clients', 'Clients & plans', 'users'],
   ['build', 'Build & export', 'box'],
   ['versions', 'Versions & migrations', 'clock'],
   ['activity', 'Activity log', 'activity'],
@@ -333,7 +335,7 @@ async function applyProposal(proposed) {
   }
 }
 async function navigate(next) {
-  if (!primaryTabs.includes(next) && next !== 'packs') advancedTools = true;
+  if (!primaryTabs.includes(next) && next !== 'packs' && next !== 'clients') advancedTools = true;
   tab = next;
   if (next === 'activity') activity = await request(`/api/apps/${d.id}/activity`);
   if (next === 'build') await buildPlan();
@@ -555,6 +557,12 @@ function render() {
         'Let the process do the work.',
         'Event rules, schedules, ordered actions, and durable execution.',
       ) + '<section class="panel" id="automations-mount"></section>',
+    clients: () =>
+      header(
+        'STUDIO / CLIENTS',
+        'Every client, at a glance.',
+        'Plans, usage against their limits, and pausing a workspace.',
+      ) + '<section id="admin-mount"></section>',
     api: () =>
       header(
         'APPLICATION / API',
@@ -589,12 +597,12 @@ function render() {
       )
       .join(
         '',
-      )}<div class="nav-divider"></div><button data-nav="packs" class="${tab === 'packs' ? 'active' : ''}">${icon('box')}<span>Reusable pack library</span></button><button data-action="toggle-advanced" class="advanced-toggle" aria-expanded="${advancedTools}">${icon('settings')}<span>${advancedTools ? 'Hide advanced tools' : 'Show advanced tools'}</span></button>${
+      )}<div class="nav-divider"></div><button data-nav="packs" class="${tab === 'packs' ? 'active' : ''}">${icon('box')}<span>Reusable pack library</span></button><button data-nav="clients" class="${tab === 'clients' ? 'active' : ''}">${icon('users')}<span>Clients & plans</span></button><button data-action="toggle-advanced" class="advanced-toggle" aria-expanded="${advancedTools}">${icon('settings')}<span>${advancedTools ? 'Hide advanced tools' : 'Show advanced tools'}</span></button>${
       advancedTools
         ? tabs
             .filter(
               (t) =>
-                (!primaryTabs.includes(t[0]) && t[0] !== 'packs') ||
+                (!primaryTabs.includes(t[0]) && t[0] !== 'packs' && t[0] !== 'clients') ||
                 (editingPack() && t[0] === 'build'),
             )
             .map(
@@ -747,6 +755,11 @@ function render() {
     mountAutomationStudio($('#automations-mount'), d, `/api/apps/${d.id}`, save, render).catch(
       (e) => toast(e.message, true),
     );
+  if ($('#admin-mount'))
+    mountAdmin($('#admin-mount'), async (id) => {
+      tab = 'overview';
+      await load(id);
+    }).catch((e) => toast(e.message, true));
   if ($('#api-mount'))
     mountApiStudio($('#api-mount'), d, `/api/apps/${d.id}`).catch((e) => toast(e.message, true));
   if ($('#connectors-mount'))

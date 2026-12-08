@@ -22,6 +22,9 @@ export async function membersApi(
       d.roles.some((r) => r.id === data.role),
       'Choose a valid role.',
     );
+    // A plan's people limit is checked before an account is created, so none is left unassigned.
+    const email = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
+    if (!auth.members(app).some((u) => u.email === email)) auth.store.checkLimit?.(app, 'users');
     let id: string;
     if (data.existing === true) {
       assert(typeof data.email === 'string', 'Enter the existing account email.');

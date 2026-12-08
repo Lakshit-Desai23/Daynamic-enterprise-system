@@ -46,6 +46,14 @@ export function applyDefaults(
 }
 export class Store {
   readonly router: DatabaseRouter;
+  /** Set by plans: refuses a change over the workspace's limits. */
+  checkLimit?: (
+    app: string,
+    kind: 'users' | 'records' | 'storage' | 'apiKeys',
+    adding?: number,
+  ) => void;
+  /** Set by plans: refuses use of a paused workspace. */
+  checkActive?: (app: string) => void;
   onEvent?: (
     app: string,
     model: string,
@@ -505,6 +513,7 @@ export class Store {
       const d = this.definition(app);
       const m = this.model(d, model);
       this.authorize(d, model, actor, 'create');
+      this.checkLimit?.(app, 'records');
       rejectComputedInput(m, values);
       this.checkFieldWrites(d, m, actor, values);
       let data = structuredClone(values);

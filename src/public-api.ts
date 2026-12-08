@@ -52,6 +52,7 @@ export class ApiKeys {
   }
   create(app: string, name: string, role: string, actor: string) {
     const d = this.store.definition(app);
+    this.store.checkLimit?.(app, 'apiKeys');
     assert(
       typeof name === 'string' && name.trim().length > 0 && name.length <= 80,
       'Name the key, such as "Website form".',
@@ -377,6 +378,7 @@ export async function publicApi(
   url: URL,
 ) {
   const { app, principal } = keys.authenticate(req);
+  store.checkActive?.(app);
   const d = store.definition(app),
     parts = url.pathname.split('/').filter(Boolean).slice(2);
   res.setHeader('Cache-Control', 'no-store');

@@ -16,6 +16,7 @@ const resetTables = [
   'api_keys',
   'email_outbox',
   'studio_settings',
+  'workspace_plans',
   'workflow_votes',
   'record_origins',
   'memberships',
@@ -75,7 +76,7 @@ export async function resetStudioData(directory: string, keepUser?: string) {
           `Application database for ${id} failed its integrity check.`,
         );
       }
-    const known = new Set<string>(['users', 'user_mfa', 'meta', ...resetTables]);
+    const known = new Set<string>(['users', 'user_mfa', 'plans', 'meta', ...resetTables]);
     assert(
       names.every((name) => known.has(name)),
       'Unknown database tables exist. Review them before resetting.',

@@ -481,6 +481,7 @@ export async function experienceApi(
   );
   const content = Buffer.from(input.content, 'base64');
   assert(content.length > 0 && content.length <= 500000, 'Maximum attachment size is 500 KB.');
+  store.checkLimit?.(d.id, 'storage', content.length);
   const hash = createHash('sha256').update(content).digest('hex');
   const file = store.transaction(() => {
     const existing = store

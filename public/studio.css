@@ -3430,3 +3430,116 @@ button svg {
 .retention-panel small {
   color: #7b8a7f;
 }
+
+.admin-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.admin-cards article {
+  background: #fff;
+  border: 1px solid #e0e8e2;
+  border-radius: 14px;
+  padding: 16px 18px;
+  display: grid;
+  gap: 4px;
+}
+.admin-cards small {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #6f8176;
+}
+.admin-cards strong {
+  font-size: 26px;
+  color: #23362e;
+}
+.admin-cards span {
+  font-size: 12px;
+  color: #7b8a7f;
+}
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.admin-table th {
+  text-align: left;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #6f8176;
+  padding: 8px 10px;
+  border-bottom: 1px solid #e0e8e2;
+  white-space: nowrap;
+}
+.admin-table td {
+  padding: 10px;
+  border-bottom: 1px solid #eef2ef;
+  vertical-align: middle;
+}
+.admin-table td small {
+  display: block;
+  color: #8a998f;
+  font-size: 11px;
+}
+.admin-table tr.paused td {
+  background: #fbf6ec;
+}
+.admin-table select {
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 1px solid #cfddd3;
+  border-radius: 8px;
+  background: #fbfdfb;
+  font: inherit;
+}
+.admin-table td .text-button + .text-button {
+  margin-left: 10px;
+}
+.usage {
+  display: grid;
+  gap: 4px;
+  min-width: 96px;
+  font-size: 12px;
+}
+.usage small {
+  color: #8a998f;
+}
+.usage-bar {
+  height: 5px;
+  border-radius: 99px;
+  background: #e8eee9;
+  overflow: hidden;
+}
+.usage-bar i {
+  display: block;
+  height: 100%;
+  background: #2f8a5f;
+}
+.usage.near .usage-bar i {
+  background: #c98a12;
+}
+.usage.full .usage-bar i {
+  background: #b3362b;
+}
+.usage.full span {
+  color: #b3362b;
+  font-weight: 600;
+}
+.status-toggle {
+  border: 1px solid #cfe3d6;
+  background: #eaf6ee;
+  color: #1f7a4d;
+  border-radius: 99px;
+  padding: 4px 12px;
+  font:
+    600 12px 'Segoe UI',
+    system-ui,
+    sans-serif;
+  cursor: pointer;
+}
+.status-toggle.paused {
+  border-color: #ecd9ad;
+  background: #fbf3dc;
+  color: #8a6d1f;
+}
