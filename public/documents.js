@@ -114,7 +114,7 @@ footer{margin-top:26px;color:#8a978f;font-size:10.5px;display:flex;justify-conte
       : '',
   ]
     .filter(Boolean)
-    .join('')}}</section>${
+    .join('')}</section>${
     data.lines
       ? `<table><thead><tr><th>#</th>${t.lines.columns
           .map(

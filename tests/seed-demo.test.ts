@@ -84,6 +84,7 @@ test('the HRMS demo prints salary slips and an offer letter', async () => {
   assert.match(String(slip.reference?.values.name), /^PAY-2026-1[01]$/);
   const slipHtml = documentHtml(d, slip);
   assert.match(slipHtml, /Pay period/);
+  assert.ok(!slipHtml.includes('}</section>'), 'no stray template characters');
   assert.match(slipHtml, /37,600/);
   const offer = store
     .rawList(d.id, 'salary_structures')
