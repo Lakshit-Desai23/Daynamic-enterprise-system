@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mergeToSharedFile } from './tenant-files.ts';
-import { backup } from 'node:sqlite';
+import { DatabaseSync, backup } from 'node:sqlite';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Store } from './store.ts';
@@ -154,6 +154,14 @@ export async function databaseBackup(store: Store, directory: string, app?: stri
       target,
     );
   else await backup(store.db, target);
+  // The copy can come out in WAL mode with its newest pages in a -wal file beside it. Fold them in
+  // and switch to a plain journal, so the single .sqlite file is the whole backup.
+  const copy = new DatabaseSync(target);
+  try {
+    copy.exec('PRAGMA journal_mode=DELETE');
+  } finally {
+    copy.close();
+  }
   return { filename, target };
 }
 export async function applyMigration(

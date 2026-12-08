@@ -6,7 +6,7 @@ export async function mountVersions(root, d, base, pending, onApply) {
     request(base + '/versions'),
     request(base + '/releases'),
   ]);
-  root.innerHTML = `<div class="section-top"><div><h2>Definition history & releases</h2><p class="muted">Every saved revision is preserved. Restoring creates a new revision.</p></div><button class="button" data-database-backup>Download database backup</button></div><div class="version-columns"><section><h3>Saved definitions</h3>${versions.map((v) => `<div class="version-row"><span><strong>Revision ${v.revision}</strong><small>${esc(new Date(v.at).toLocaleString())}</small></span><button class="text-button" data-restore-version="${v.revision}" ${v.revision === d.revision ? 'disabled' : ''}>Review restore</button></div>`).join('')}</section><section><h3>Immutable app releases</h3>${releases.map((r) => `<div class="version-row"><span><strong>Revision ${r.revision} · ${r.models.length} models</strong><small>${esc(r.hash.slice(0, 18))}… · ${esc(new Date(r.at).toLocaleDateString())}</small></span><button class="text-button" data-release="${r.id}">Download</button></div>`).join('') || '<p class="muted">Build an app to save its release archive.</p>'}</section></div><div class="migration-workspace"><div class="section-top"><div><h3>Schema migration workspace</h3><p class="muted">Preview first. Apply only after reviewing the affected records. A database backup is created automatically.</p></div><label class="button">Import definition<input type="file" accept=".json,application/json" data-definition-file hidden></label></div><div data-migration></div></div><p class="migration-message" role="status"></p>`;
+  root.innerHTML = `<div class="section-top"><div><h2>Definition history & releases</h2><p class="muted">Every saved revision is preserved. Restoring creates a new revision.</p></div><button class="button" data-database-backup>Download database backup</button></div><div class="version-columns"><section><h3>Saved definitions</h3>${versions.map((v) => `<div class="version-row"><span><strong>Revision ${v.revision}</strong><small>${esc(new Date(v.at).toLocaleString())}</small></span><button class="text-button" data-restore-version="${v.revision}" ${v.revision === d.revision ? 'disabled' : ''}>Review restore</button></div>`).join('')}</section><section><h3>Immutable app releases</h3>${releases.map((r) => `<div class="version-row"><span><strong>Revision ${r.revision} · ${r.models.length} models</strong><small>${esc(r.hash.slice(0, 18))}… · ${esc(new Date(r.at).toLocaleDateString())}</small></span><button class="text-button" data-release="${r.id}">Download</button></div>`).join('') || '<p class="muted">Build an app to save its release archive.</p>'}</section></div><section class="daily-backups" data-daily-backups aria-live="polite"></section><div class="migration-workspace"><div class="section-top"><div><h3>Schema migration workspace</h3><p class="muted">Preview first. Apply only after reviewing the affected records. A database backup is created automatically.</p></div><label class="button">Import definition<input type="file" accept=".json,application/json" data-definition-file hidden></label></div><div data-migration></div></div><p class="migration-message" role="status"></p>`;
   const message = (text) => (root.querySelector('.migration-message').textContent = text);
   const download = (blob, name) => {
     const a = document.createElement('a'),
@@ -28,6 +28,38 @@ export async function mountVersions(root, d, base, pending, onApply) {
       message(e.message);
     }
   };
+  const showBackups = async (run = false) => {
+    const box = root.querySelector('[data-daily-backups]');
+    try {
+      const status = await request('/api/backups', run ? { method: 'POST', body: '{}' } : {});
+      const latest = status.files[0],
+        size = (bytes) =>
+          bytes > 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.ceil(bytes / 1000) + ' KB';
+      box.innerHTML = `<div class="section-top"><div><h3>Automatic daily backups</h3><p class="muted">${
+        status.enabled
+          ? `One checked copy of the whole studio each day, the newest ${status.keep} kept. It runs a minute after the server starts and again when the date changes.`
+          : 'Turned off for this server (FORMA_AUTO_BACKUP=off). You can still back up now.'
+      }</p></div><button class="button" data-backup-now ${status.running ? 'disabled' : ''}>Back up now</button></div>${
+        status.lastError
+          ? `<p class="backup-error" role="alert">The last backup failed: ${esc(status.lastError.message)}</p>`
+          : ''
+      }<p><strong>${latest ? 'Latest: ' + esc(new Date(latest.at).toLocaleString()) : 'No daily backup yet.'}</strong> · ${status.files.length} kept in <code>${esc(status.directory)}</code></p>${
+        status.files.length
+          ? `<ul class="backup-list">${status.files.map((f) => `<li><span>${esc(f.day)}</span><small>${size(f.bytes)}</small></li>`).join('')}</ul>`
+          : ''
+      }<p class="muted">To restore one: stop the server, then run <code>npm run restore -- "${esc(status.directory)}${status.directory.includes('\\') ? '\\' : '/'}${esc(latest?.name || 'forma-daily-YYYY-MM-DD.sqlite')}" --apply</code>. Keep a copy of <code>connector-vault.key</code> as well; the backups do not include it.</p>`;
+      box.querySelector('[data-backup-now]').onclick = async (e) => {
+        e.target.disabled = true;
+        e.target.textContent = 'Backing up…';
+        await showBackups(true);
+        message('Today’s backup is saved and checked.');
+      };
+    } catch (e) {
+      box.innerHTML = '';
+      message(e.message);
+    }
+  };
+  showBackups();
   root.querySelectorAll('[data-release]').forEach(
     (b) =>
       (b.onclick = async () => {

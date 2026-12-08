@@ -30,6 +30,7 @@ import { ConnectorVault } from './connectors.ts';
 import { automationApi } from './automation-api.ts';
 import { acquireRuntimeLock } from './runtime-lock.ts';
 import { previewPackInstall } from './business-packs.ts';
+import { AutoBackup } from './auto-backup.ts';
 
 const directory = resolve(
   process.env.FORMA_DATA_DIR || fileURLToPath(new URL('../data/', import.meta.url)),
@@ -52,6 +53,14 @@ const automations = new AutomationEngine(store, (app, action, values, key) =>
 );
 automations.start();
 installLocalTriggers(store);
+// One verified backup of the whole studio per day in data/backups/daily, newest 14 kept.
+// FORMA_AUTO_BACKUP=off turns it off; FORMA_BACKUP_KEEP changes how many are kept.
+const autoBackup = new AutoBackup(
+  store,
+  directory,
+  Math.min(365, Math.max(1, Number(process.env.FORMA_BACKUP_KEEP) || 14)),
+);
+if (process.env.FORMA_AUTO_BACKUP !== 'off') autoBackup.start();
 const server = createServer(async (req, res) => {
   try {
     headers(res);
@@ -160,6 +169,12 @@ const server = createServer(async (req, res) => {
         'Content-Disposition': `attachment; filename="${saved.filename}"`,
       });
       return res.end(bytes);
+    }
+    if (path === '/api/backups') {
+      assert(identity.studioAdmin, 'Owner access required.', 403);
+      if (req.method === 'POST') await autoBackup.run(identity.id);
+      else assert(req.method === 'GET', 'Method not allowed.', 405);
+      return json(res, await autoBackup.status());
     }
     if (path === '/api/users') {
       assert(identity.studioAdmin, 'Owner access required.', 403);
@@ -401,6 +416,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const)
   process.on(signal, () =>
     server.close(async () => {
       await automations.stop();
+      await autoBackup.stop();
       store.close();
       await releaseLock();
       process.exit(0);
