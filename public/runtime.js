@@ -522,7 +522,22 @@ export function mountRuntime(root, definition, base, options = {}) {
       try {
         const page = await request(`${base}/pages/${activePage}`, {}, role);
         if (token === generation)
-          renderDashboard(root.querySelector('.rt-content'), page, openRecord);
+          renderDashboard(root.querySelector('.rt-content'), page, {
+            definition: d,
+            openRecord,
+            openModel: navigateModel,
+            createRecord: async (model) => {
+              await navigateModel(model);
+              edit();
+            },
+            openPage: (id) => {
+              activePage = id;
+              shell();
+              load();
+            },
+            can: (model, action) => !!permission(model)?.[action],
+            format,
+          });
       } catch (e) {
         if (token === generation) notice(e.message, true);
       }

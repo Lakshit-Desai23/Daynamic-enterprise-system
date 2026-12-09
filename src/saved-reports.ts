@@ -2,7 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import type { Store } from './store.ts';
 import type { Auth, Principal } from './auth.ts';
-import { report } from './data-tools.ts';
+import { report, rangeDates } from './data-tools.ts';
+export { rangeDates };
 import { body, json } from './http.ts';
 import { assert } from './errors.ts';
 
@@ -40,17 +41,6 @@ const charts = ['hbar', 'bar', 'line', 'donut', 'table'];
 const pad = (n: number) => String(n).padStart(2, '0');
 const day = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-/** [from, to) of a named date range, as YYYY-MM-DD, in the server's local time. */
-export function rangeDates(range: string, now: Date) {
-  const y = now.getFullYear(),
-    m = now.getMonth();
-  if (range === 'this-month') return [day(new Date(y, m, 1)), day(new Date(y, m + 1, 1))];
-  if (range === 'last-month') return [day(new Date(y, m - 1, 1)), day(new Date(y, m, 1))];
-  if (range === 'last-3-months') return [day(new Date(y, m - 2, 1)), day(new Date(y, m + 1, 1))];
-  if (range === 'this-year') return [day(new Date(y, 0, 1)), day(new Date(y + 1, 0, 1))];
-  if (range === 'last-year') return [day(new Date(y - 1, 0, 1)), day(new Date(y, 0, 1))];
-  return null;
-}
 /** The query a saved report runs today: named ranges move with the calendar. */
 export function reportParams(settings: ReportSettings, now: Date) {
   const p = new URLSearchParams(),

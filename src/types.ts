@@ -195,7 +195,7 @@ export type Automation = {
 };
 export type DashboardWidget = {
   id: string;
-  kind: 'metric' | 'chart' | 'list' | 'text';
+  kind: 'metric' | 'chart' | 'list' | 'text' | 'table' | 'button';
   title: string;
   model?: string;
   metric?: 'count' | 'sum' | 'avg' | 'min' | 'max';
@@ -203,12 +203,31 @@ export type DashboardWidget = {
   group?: string;
   text?: string;
   filter?: Condition;
+  /** Place on a canvas page: column (0–11), row, width in columns and height in rows. */
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  chart?: 'bar' | 'hbar' | 'line' | 'donut';
+  period?: 'day' | 'week' | 'month' | 'quarter' | 'year';
+  /** Only records whose date field falls in a named range that moves with the calendar. */
+  dateField?: string;
+  range?: 'this-month' | 'last-month' | 'last-3-months' | 'this-year' | 'last-year';
+  /** A goal for a metric, shown as progress. */
+  target?: number;
+  /** Fields a table shows, how many rows and in which order. */
+  columns?: string[];
+  limit?: number;
+  sort?: { field: string; direction: 'asc' | 'desc' };
+  /** What a button does: add a record, open a form's list, or open another page. */
+  action?: { type: 'create' | 'open' | 'page'; model?: string; page?: string };
+  tone?: 'primary' | 'secondary';
 };
 export type AppPage = {
   id: string;
   name: string;
   roles: string[];
-  layout: 'grid' | 'stack';
+  layout: 'grid' | 'stack' | 'canvas';
   widgets: DashboardWidget[];
 };
 export type ValueMapping = {

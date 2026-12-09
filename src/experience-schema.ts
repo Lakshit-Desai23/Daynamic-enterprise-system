@@ -214,42 +214,14 @@ export function validateExperience(d: Definition) {
     for (const p of d.pages) {
       assert(
         text(p.name) &&
-          ['grid', 'stack'].includes(p.layout) &&
+          ['grid', 'stack', 'canvas'].includes(p.layout) &&
           Array.isArray(p.roles) &&
           p.roles.length > 0 &&
           p.roles.every((id) => d.roles.some((r) => r.id === id)),
         'Invalid page settings.',
       );
-      list(p.widgets, 20, 'widgets');
-      for (const w of p.widgets) {
-        assert(
-          text(w.title) && ['metric', 'chart', 'list', 'text'].includes(w.kind),
-          'Invalid widget.',
-        );
-        if (w.kind === 'text') {
-          assert(typeof w.text === 'string' && w.text.length <= 3000, 'Widget text is too long.');
-          continue;
-        }
-        const m = d.models.find((m) => m.id === w.model);
-        assert(m, 'Widget needs an existing model.');
-        if (w.filter) validateCondition(m, w.filter);
-        if (w.kind !== 'list') {
-          assert(
-            ['count', 'sum', 'avg', 'min', 'max'].includes(w.metric || 'count'),
-            'Invalid widget metric.',
-          );
-          if (w.metric && w.metric !== 'count')
-            assert(
-              m.fields.some((f) => f.id === w.field && ['number', 'currency'].includes(f.type)),
-              'Choose a numeric widget field.',
-            );
-          if (w.kind === 'chart')
-            assert(
-              m.fields.some((f) => f.id === w.group),
-              'Choose a grouping field.',
-            );
-        }
-      }
+      list(p.widgets, 40, 'widgets');
+      for (const w of p.widgets) validateWidget(d, p, w);
     }
   }
   if (d.recordActions) {
@@ -332,9 +304,24 @@ export function pruneExperience(d: Definition, selected: Set<string>) {
     d.pages = d.pages
       .map((p) => ({
         ...p,
-        widgets: p.widgets.filter((w) => w.kind === 'text' || selected.has(w.model!)),
+        widgets: p.widgets.filter((w) =>
+          w.kind === 'text'
+            ? true
+            : w.kind === 'button'
+              ? w.action?.type === 'page' || selected.has(w.action?.model!)
+              : selected.has(w.model!),
+        ),
       }))
       .filter((p) => p.widgets.length);
+  // A button to a page that is not in the build goes too.
+  if (d.pages)
+    for (const p of d.pages)
+      p.widgets = p.widgets.filter(
+        (w) =>
+          w.kind !== 'button' ||
+          w.action?.type !== 'page' ||
+          d.pages!.some((x) => x.id === w.action!.page),
+      );
   if (d.recordActions)
     d.recordActions = d.recordActions.filter(
       (a) =>
@@ -349,4 +336,95 @@ export function pruneExperience(d: Definition, selected: Set<string>) {
     !(home[0] === 'model' ? selected.has(home[1]) : d.pages?.some((p) => p.id === home[1]))
   )
     delete d.menu!.home;
+}
+
+const whole = (n: unknown, min: number, max: number) =>
+  Number.isInteger(n) && (n as number) >= min && (n as number) <= max;
+/** One block of a page: where it sits, what it shows and the data it is bound to. */
+function validateWidget(d: Definition, p: NonNullable<Definition['pages']>[number], w: any) {
+  assert(
+    text(w.title) && ['metric', 'chart', 'list', 'text', 'table', 'button'].includes(w.kind),
+    'Invalid widget.',
+  );
+  if (p.layout === 'canvas' || w.x !== undefined)
+    assert(
+      whole(w.x, 0, 11) &&
+        whole(w.y, 0, 400) &&
+        whole(w.w, 1, 12) &&
+        whole(w.h, 1, 24) &&
+        w.x + w.w <= 12,
+      `${w.title}: invalid place on the page.`,
+    );
+  if (w.kind === 'text') {
+    assert(typeof w.text === 'string' && w.text.length <= 3000, 'Widget text is too long.');
+    return;
+  }
+  if (w.kind === 'button') {
+    const a = w.action;
+    assert(
+      a && ['create', 'open', 'page'].includes(a.type),
+      `${w.title}: choose what the button does.`,
+    );
+    if (a.type === 'page')
+      assert(
+        d.pages?.some((x) => x.id === a.page),
+        `${w.title}: choose a page to open.`,
+      );
+    else
+      assert(
+        d.models.some((m) => m.id === a.model),
+        `${w.title}: choose a form.`,
+      );
+    assert(!w.tone || ['primary', 'secondary'].includes(w.tone), 'Invalid button style.');
+    return;
+  }
+  const m = d.models.find((m) => m.id === w.model);
+  assert(m, 'Widget needs an existing model.');
+  const has = (id: string) => m.fields.some((f) => f.id === id);
+  if (w.filter) validateCondition(m, w.filter);
+  if (w.dateField !== undefined || w.range !== undefined)
+    assert(
+      m.fields.some((f) => f.id === w.dateField && ['date', 'datetime'].includes(f.type)) &&
+        ['this-month', 'last-month', 'last-3-months', 'this-year', 'last-year'].includes(w.range),
+      `${w.title}: choose a date field and a period.`,
+    );
+  if (w.kind === 'list' || w.kind === 'table') {
+    if (w.columns !== undefined)
+      assert(
+        Array.isArray(w.columns) &&
+          w.columns.length >= 1 &&
+          w.columns.length <= 8 &&
+          w.columns.every(has),
+        `${w.title}: choose up to eight columns.`,
+      );
+    if (w.limit !== undefined) assert(whole(w.limit, 1, 50), `${w.title}: show 1 to 50 rows.`);
+    if (w.sort !== undefined)
+      assert(
+        has(w.sort?.field) && ['asc', 'desc'].includes(w.sort?.direction),
+        `${w.title}: invalid order.`,
+      );
+    return;
+  }
+  assert(
+    ['count', 'sum', 'avg', 'min', 'max'].includes(w.metric || 'count'),
+    'Invalid widget metric.',
+  );
+  if (w.metric && w.metric !== 'count')
+    assert(
+      m.fields.some((f) => f.id === w.field && ['number', 'currency'].includes(f.type)),
+      'Choose a numeric widget field.',
+    );
+  if (w.target !== undefined)
+    assert(Number.isFinite(w.target) && w.target > 0, `${w.title}: the goal must be above zero.`);
+  if (w.kind === 'chart') {
+    const g = m.fields.find((f) => f.id === w.group);
+    assert(g, 'Choose a grouping field.');
+    assert(!w.chart || ['bar', 'hbar', 'line', 'donut'].includes(w.chart), 'Invalid chart type.');
+    assert(
+      !w.period ||
+        (['day', 'week', 'month', 'quarter', 'year'].includes(w.period) &&
+          ['date', 'datetime'].includes(g.type)),
+      `${w.title}: a period needs a date field to group by.`,
+    );
+  }
 }

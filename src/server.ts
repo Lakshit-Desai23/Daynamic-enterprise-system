@@ -1,5 +1,10 @@
 import { requirementsPlan } from './requirements.ts';
-import { setupExperience, experienceApi, installLocalTriggers } from './experience-api.ts';
+import {
+  setupExperience,
+  experienceApi,
+  installLocalTriggers,
+  pageWithData,
+} from './experience-api.ts';
 import { isPackEditor } from './workspace-kind.ts';
 import { PackLibrary } from './pack-library.ts';
 import { moduleRemoval, workspaceModules } from './modules.ts';
@@ -299,6 +304,15 @@ const server = createServer(async (req, res) => {
       'Pack editors are available to studio owners only.',
       403,
     );
+    if (resource === 'page-preview') {
+      // The page builder's live preview of an unsaved page, with the owner's chosen role.
+      assert(identity.studioAdmin && req.method === 'POST', 'Owner access required.', 403);
+      const page = (await body(req)) as any,
+        next = structuredClone(d);
+      next.pages = [...(next.pages || []).filter((p) => p.id !== page?.id), page];
+      validateDefinition(next);
+      return json(res, pageWithData(store, next, principal, page));
+    }
     if (await experienceApi(store, d, principal, resource, model, id, req, res, url)) return;
     if (await savedReports.handle(app, principal, resource, model, id, req, res)) return;
     if (await automationApi(automations, auth, vault, identity, app, resource, model, req, res))

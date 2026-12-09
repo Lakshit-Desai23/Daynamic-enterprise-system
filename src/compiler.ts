@@ -134,6 +134,8 @@ export async function compile(input: Definition, selected: string[]) {
     'public/members.js',
     'public/reports.js',
     'public/xlsx.js',
+    'public/charts.js',
+    'public/page-view.js',
     'public/reports.css',
   ])
     files[path] = await readFile(new URL(path, root), 'utf8');

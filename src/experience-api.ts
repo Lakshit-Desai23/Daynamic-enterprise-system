@@ -6,7 +6,7 @@ import { actorId, roleOf } from './auth.ts';
 import { assert } from './errors.ts';
 import { matches } from './predicates.ts';
 import { body, json } from './http.ts';
-import { queryRecords } from './data-tools.ts';
+import { queryRecords, rangeDates, groupLabel } from './data-tools.ts';
 import { documentData } from './documents.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 const imageTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
@@ -93,59 +93,122 @@ function filteredWhere(
 export function pageData(store: Store, d: Definition, actor: string | Principal, id: string) {
   const page = d.pages?.find((p) => p.id === id);
   assert(page && page.roles.includes(roleOf(actor)), 'Page is not available to this role.', 403);
+  return pageWithData(store, d, actor, page);
+}
+/** A page with each widget's figures or rows, as the person's access allows. */
+export function pageWithData(
+  store: Store,
+  d: Definition,
+  actor: string | Principal,
+  page: NonNullable<Definition['pages']>[number],
+) {
+  const now = new Date();
   return {
     ...page,
     widgets: page.widgets
-      // A widget built on a field hidden from the role is left out for that role.
-      .filter(
-        (w) =>
-          w.kind === 'text' ||
-          (readable(d, actor, w.model!) &&
-            ![
-              w.field,
-              w.group,
-              w.filter?.field,
-              d.models.find((m) => m.id === w.model)?.fields[0]?.id,
-            ].some((id) => id && store.fieldRules(d, w.model!, actor).hidden.has(id))),
-      )
+      // A widget built on a form the role cannot read, or a field hidden from it, is left out.
+      .filter((w) => {
+        if (w.kind === 'text') return true;
+        if (w.kind === 'button')
+          return w.action!.type === 'page'
+            ? !!d.pages?.find((p) => p.id === w.action!.page)?.roles.includes(roleOf(actor))
+            : readable(d, actor, w.action!.model!);
+        if (!readable(d, actor, w.model!)) return false;
+        const hidden = store.fieldRules(d, w.model!, actor).hidden;
+        return ![
+          w.field,
+          w.group,
+          w.filter?.field,
+          w.dateField,
+          w.sort?.field,
+          d.models.find((m) => m.id === w.model)?.fields[0]?.id,
+        ].some((id) => id && hidden.has(id));
+      })
       .map((w) => {
-        if (w.kind === 'text') return w;
-        const { sql, args } = filteredWhere(store, d, w.model!, actor, w.filter);
-        if (w.kind === 'list') {
-          const m = d.models.find((m) => m.id === w.model)!;
+        if (w.kind === 'text' || w.kind === 'button') return w;
+        const m = d.models.find((m) => m.id === w.model)!,
+          hidden = store.fieldRules(d, m.id, actor).hidden;
+        let { sql, args } = filteredWhere(store, d, w.model!, actor, w.filter);
+        const span = w.dateField && w.range ? rangeDates(w.range, now) : null;
+        if (span) {
+          sql += ' AND json_extract(payload,?)>=? AND json_extract(payload,?)<?';
+          args = [...args, '$.' + w.dateField, span[0], '$.' + w.dateField, span[1]];
+        }
+        if (w.kind === 'list' || w.kind === 'table') {
+          const columns = (
+              w.columns ||
+              (m.screen?.visible?.length ? m.screen.visible : m.fields.map((f) => f.id)).slice(
+                0,
+                w.kind === 'list' ? 1 : 4,
+              )
+            ).filter((id) => !hidden.has(id)),
+            order = w.sort
+              ? `json_extract(payload,?) ${w.sort.direction === 'desc' ? 'DESC' : 'ASC'},created DESC`
+              : 'created DESC',
+            rows = store
+              .tenant(d.id)
+              .prepare(`SELECT * FROM records WHERE ${sql} ORDER BY ${order},id LIMIT ?`)
+              .all(...args, ...(w.sort ? ['$.' + w.sort.field] : []), w.limit || 5)
+              .map((r) => store.redact(d, m.id, actor, store.decode(r)));
+          // Related records and team members are shown by name.
+          const names = new Map<string, string>();
+          for (const c of columns) {
+            const f = m.fields.find((f) => f.id === c)!,
+              ids = [...new Set(rows.map((r) => r.values[c]).filter((v) => typeof v === 'string'))];
+            if (!ids.length) continue;
+            if (f.type === 'user')
+              for (const u of store
+                .control()
+                .prepare(`SELECT id,name FROM users WHERE id IN (${ids.map(() => '?').join(',')})`)
+                .all(...ids) as any[])
+                names.set(c + ':' + u.id, String(u.name));
+            if (f.type === 'relation' && readable(d, actor, f.relation!)) {
+              const target = d.models.find((x) => x.id === f.relation)!;
+              for (const r of store
+                .tenant(d.id)
+                .prepare(
+                  `SELECT id,json_extract(payload,?) AS label FROM records WHERE app=? AND model=? AND id IN (${ids.map(() => '?').join(',')})`,
+                )
+                .all('$.' + target.fields[0].id, d.id, target.id, ...ids) as any[])
+                names.set(c + ':' + r.id, String(r.label ?? r.id));
+            }
+          }
           return {
             ...w,
-            rows: store
-              .tenant(d.id)
-              .prepare(`SELECT * FROM records WHERE ${sql} ORDER BY created DESC,id LIMIT 5`)
-              .all(...args)
-              .map((r) => {
-                const row = store.decode(r);
-                return { id: row.id, label: String(row.values[m.fields[0].id] ?? row.id) };
-              }),
+            columns,
+            rows: rows.map((row) => ({
+              id: row.id,
+              label: String(row.values[m.fields[0].id] ?? row.id),
+              values: Object.fromEntries(
+                columns.map((c) => [
+                  c,
+                  names.get(c + ':' + row.values[c]) ?? row.values[c] ?? null,
+                ]),
+              ),
+            })),
           };
         }
         const metric = w.metric || 'count',
-          aggregate =
-            metric === 'count' ? 'COUNT(*)' : metric.toUpperCase() + '(json_extract(payload,?))',
-          aggregateArgs = metric === 'count' ? [] : ['$.' + w.field];
+          aggregate = metric === 'count' ? 'COUNT(*)' : metric.toUpperCase() + '(v)',
+          valueArg = metric === 'count' ? [] : ['$.' + w.field],
+          source = `SELECT json_extract(payload,?) AS g,${metric === 'count' ? 'NULL' : 'json_extract(payload,?)'} AS v FROM records WHERE ${sql}`;
         if (w.kind === 'metric')
           return {
             ...w,
             value:
               store
                 .tenant(d.id)
-                .prepare(`SELECT ${aggregate} AS value FROM records WHERE ${sql}`)
-                .get(...aggregateArgs, ...args)!.value ?? 0,
+                .prepare(`SELECT ${aggregate} AS value FROM (${source})`)
+                .get(null, ...valueArg, ...args)!.value ?? 0,
           };
         return {
           ...w,
           rows: store
             .tenant(d.id)
             .prepare(
-              `SELECT COALESCE(CAST(json_extract(payload,?) AS TEXT),'(empty)') AS label,${aggregate} AS value FROM records WHERE ${sql} GROUP BY label ORDER BY value DESC,label LIMIT 100`,
+              `SELECT ${groupLabel(w.period || '')} AS label,${aggregate} AS value,COUNT(*) AS records FROM (${source}) GROUP BY label ORDER BY ${w.period ? 'label' : 'value DESC,label'} LIMIT 100`,
             )
-            .all('$.' + w.group, ...aggregateArgs, ...args),
+            .all('$.' + w.group, ...valueArg, ...args),
         };
       }),
   };

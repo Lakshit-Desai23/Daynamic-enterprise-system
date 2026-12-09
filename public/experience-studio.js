@@ -1,3 +1,4 @@
+import { openPageBuilder } from './page-builder.js';
 import { esc, menuIcons } from './runtime.js';
 import { documentEditor, duplicateTemplate } from './document-editor.js';
 const uid = (prefix) => prefix + '_' + crypto.randomUUID().replaceAll('-', '').slice(0, 12);
@@ -52,140 +53,20 @@ export function mountExperienceStudio(root, d, save, refresh) {
       })),
   );
   function pageEditor(existing) {
-    const draft = structuredClone(
-      existing || {
-        id: uid('page'),
-        name: 'Overview',
-        roles: ['admin'],
-        layout: 'grid',
-        widgets: [],
-      },
-    );
-    const el = modal(
-      existing ? 'Edit page' : 'Create page',
-      `<label>Page name<input name="name" required maxlength="120" value="${esc(draft.name)}"></label><label>Layout<select name="layout">${option('grid', 'Two columns', draft.layout)}${option('stack', 'One column', draft.layout)}</select></label>${roleChecks(d, draft.roles)}<div data-widgets></div><button type="button" class="button" data-add-widget>Add widget</button>`,
-      async (f) => {
-        draft.name = f.get('name').trim();
-        draft.layout = f.get('layout');
-        draft.roles = f.getAll('roles');
+    openPageBuilder({
+      d,
+      base: `/api/apps/${d.id}`,
+      page: existing,
+      onSave: async (page) => {
         await save((n) => {
           n.pages ??= [];
-          const at = n.pages.findIndex((p) => p.id === draft.id);
-          if (at < 0) n.pages.push(draft);
-          else n.pages[at] = draft;
+          const at = n.pages.findIndex((p) => p.id === page.id);
+          if (at < 0) n.pages.push(page);
+          else n.pages[at] = page;
         });
         refresh();
       },
-    );
-    const render = () => {
-      el.querySelector('[data-widgets]').innerHTML = draft.widgets
-        .map(
-          (w, i) =>
-            `<div class="pack-review"><strong>${esc(w.title)}</strong> · ${w.kind}<button type="button" data-widget-edit="${i}">Edit</button><button type="button" data-widget-up="${i}" ${i ? '' : 'disabled'}>↑</button><button type="button" data-widget-remove="${i}">Remove</button></div>`,
-        )
-        .join('');
-      el.querySelectorAll('[data-widget-remove]').forEach(
-        (b) =>
-          (b.onclick = () => {
-            draft.widgets.splice(Number(b.dataset.widgetRemove), 1);
-            render();
-          }),
-      );
-      el.querySelectorAll('[data-widget-up]').forEach(
-        (b) =>
-          (b.onclick = () => {
-            const i = Number(b.dataset.widgetUp);
-            [draft.widgets[i - 1], draft.widgets[i]] = [draft.widgets[i], draft.widgets[i - 1]];
-            render();
-          }),
-      );
-      el.querySelectorAll('[data-widget-edit]').forEach(
-        (b) =>
-          (b.onclick = () =>
-            widgetEditor(draft.widgets[Number(b.dataset.widgetEdit)], (w) => {
-              draft.widgets[Number(b.dataset.widgetEdit)] = w;
-              render();
-            })),
-      );
-    };
-    el.querySelector('[data-add-widget]').onclick = () => {
-      if (draft.widgets.length >= 20) return;
-      widgetEditor(null, (w) => {
-        draft.widgets.push(w);
-        render();
-      });
-    };
-    render();
-  }
-  function widgetEditor(existing, done) {
-    const w = existing || {
-        id: uid('widget'),
-        title: 'New widget',
-        kind: d.models.length ? 'metric' : 'text',
-        model: d.models[0]?.id,
-        metric: 'count',
-      },
-      el = modal(
-        'Configure widget',
-        `<label>Title<input name="title" required maxlength="120" value="${esc(w.title)}"></label><label>Widget type<select name="kind">${[
-          ['metric', 'Number / metric'],
-          ['chart', 'Grouped bar chart'],
-          ['list', 'Recent records'],
-          ['text', 'Text block'],
-        ]
-          .map(([id, name]) => option(id, name, w.kind))
-          .join(
-            '',
-          )}</select></label><label data-model-area>Data form<select name="model">${d.models.map((m) => option(m.id, m.name, w.model)).join('')}</select></label><div data-metric-area><label>Calculation<select name="metric">${['count', 'sum', 'avg', 'min', 'max'].map((id) => option(id, id, w.metric)).join('')}</select></label><label data-number-area>Numeric field<select name="field"></select></label><label data-group-area>Group by<select name="group"></select></label></div><label data-text-area>Text<textarea name="text" maxlength="3000">${esc(w.text || '')}</textarea></label><fieldset data-filter-area><legend>Optional filter</legend><label>Field<select name="filterField"><option value="">All records</option></select></label><label>Equals<input name="filterValue" value="${esc(w.filter?.value || '')}"></label></fieldset>`,
-        (f) => {
-          const kind = f.get('kind'),
-            next = { id: w.id, title: f.get('title').trim(), kind };
-          if (kind === 'text') next.text = f.get('text');
-          else {
-            next.model = f.get('model');
-            if (kind !== 'list') {
-              next.metric = f.get('metric');
-              if (next.metric !== 'count') next.field = f.get('field');
-              if (kind === 'chart') next.group = f.get('group');
-            }
-            if (f.get('filterField'))
-              next.filter = {
-                field: f.get('filterField'),
-                operator: 'eq',
-                value: f.get('filterValue'),
-              };
-          }
-          done(next);
-        },
-      );
-    const updateFields = () => {
-      const m = d.models.find((m) => m.id === el.querySelector('[name="model"]').value);
-      el.querySelector('[name="field"]').innerHTML = (m?.fields || [])
-        .filter((f) => ['number', 'currency'].includes(f.type))
-        .map((f) => option(f.id, f.name, w.field))
-        .join('');
-      el.querySelector('[name="group"]').innerHTML = (m?.fields || [])
-        .map((f) => option(f.id, f.name, w.group))
-        .join('');
-      el.querySelector('[name="filterField"]').innerHTML =
-        '<option value="">All records</option>' +
-        (m?.fields || []).map((f) => option(f.id, f.name, w.filter?.field)).join('');
-    };
-    const update = () => {
-      const k = el.querySelector('[name="kind"]').value;
-      el.querySelector('[data-model-area]').hidden = k === 'text';
-      el.querySelector('[data-metric-area]').hidden = ['text', 'list'].includes(k);
-      el.querySelector('[data-text-area]').hidden = k !== 'text';
-      el.querySelector('[data-filter-area]').hidden = k === 'text';
-      el.querySelector('[data-group-area]').hidden = k !== 'chart';
-      el.querySelector('[data-number-area]').hidden =
-        el.querySelector('[name="metric"]').value === 'count';
-    };
-    el.querySelector('[name="model"]').onchange = updateFields;
-    el.querySelector('[name="kind"]').onchange = update;
-    el.querySelector('[name="metric"]').onchange = update;
-    updateFields();
-    update();
+    });
   }
   root.querySelector('[data-form]').onchange = (e) => {
     if (e.target.value) formEditor(d.models.find((m) => m.id === e.target.value));

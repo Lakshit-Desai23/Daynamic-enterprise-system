@@ -1,3 +1,4 @@
+import { renderPage } from './page-view.js';
 const esc = (v) =>
   String(v ?? '').replace(
     /[&<>"']/g,
@@ -22,30 +23,9 @@ export function conditionMatches(c, v) {
         ? v < Number(c.value)
         : v <= Number(c.value);
 }
-export function renderDashboard(root, page, openRecord) {
-  root.innerHTML = `<div class="rt-title"><div><small>WORKSPACE / DASHBOARD</small><h1>${esc(page.name)}</h1></div></div><div class="rt-dashboard ${page.layout}">${page.widgets
-    .map(
-      (w) =>
-        `<section class="rt-widget"><h2>${esc(w.title)}</h2>${
-          w.kind === 'text'
-            ? `<p>${esc(w.text).replaceAll('\n', '<br>')}</p>`
-            : w.kind === 'metric'
-              ? `<strong class="rt-metric">${esc(Number(w.value).toLocaleString('en-IN', { maximumFractionDigits: 2 }))}</strong>`
-              : w.kind === 'list'
-                ? `<ul>${(w.rows || []).map((r) => `<li><button data-widget-model="${w.model}" data-widget-record="${r.id}">${esc(r.label)} →</button></li>`).join('') || '<li>No records yet.</li>'}</ul>`
-                : (w.rows || [])
-                    .map((r) => {
-                      const max = Math.max(1, ...w.rows.map((r) => Math.abs(Number(r.value) || 0))),
-                        value = Number(r.value) || 0;
-                      return `<div class="rt-chart-row"><span>${esc(r.label)}</span><div><i style="width:${Math.min(100, (Math.abs(value) / max) * 100)}%"></i></div><b>${esc(value.toLocaleString('en-IN', { maximumFractionDigits: 2 }))}</b></div>`;
-                    })
-                    .join('') || '<p>No matching records.</p>'
-        }</section>`,
-    )
-    .join('')}</div>`;
-  root
-    .querySelectorAll('[data-widget-record]')
-    .forEach((b) => (b.onclick = () => openRecord(b.dataset.widgetModel, b.dataset.widgetRecord)));
+/** A dashboard page; ctx may be just the function that opens a record (older callers). */
+export function renderDashboard(root, page, ctx) {
+  renderPage(root, page, typeof ctx === 'function' ? { openRecord: ctx } : ctx);
 }
 export function mountRuntimeTools(root, d, base, request, role, openRecord, navigateModel) {
   let timer,
