@@ -4,6 +4,7 @@ import { forgetInDocuments } from './document-editor.js';
 import { requirementWizard } from './requirement-wizard.js';
 import { setupHome, setupPath, setupButtons } from './setup-guide.js';
 import { workflowSetup } from './workflow-setup.js';
+import { workflowGraph } from './workflow-graph.js';
 import { mountWorkspaceModules } from './workspace-modules.js';
 import { editRecordPolicies } from './record-policies.js';
 import { mountBusinessPacks } from './business-packs.js';
@@ -375,7 +376,7 @@ function pageWorkflows() {
   const w = workflow(),
     m = d.models.find((m) => m.id === w?.model),
     state = m?.fields.find((f) => f.id === w?.field);
-  return `${header('APPLICATION / LOGIC', 'Who reviews or approves the work?', 'Choose statuses and allowed moves. A missing Status field can be created here.', `<button class="primary" data-action="new-workflow">${icon('plus', 16)}New approval flow</button>`)}${!w ? empty('Turn a process into a workflow', 'Add a select field to a model, then connect its states with transitions.', 'new-workflow', 'Create workflow') : `<div class="workspace-grid"><aside class="list-panel"><div class="list-title">WORKFLOWS <span>${d.workflows.length}</span></div>${d.workflows.map((x) => `<button class="list-item ${x.id === w.id ? 'active' : ''}" data-select-workflow="${x.id}">${icon('flow', 17)}<span>${esc(x.name)}<small>${esc(modelName(x.model))}</small></span><span class="status-dot ${x.enabled ? 'on' : ''}"></span></button>`).join('')}</aside><section class="workflow-editor"><div class="panel"><div class="editor-heading"><div><h2>${esc(w.name)}</h2><p class="muted">${esc(m.name)} <span class="divider-dot">·</span> State field: ${esc(state.name)}</p></div><div class="inline-actions"><label class="switch-label"><input type="checkbox" data-enable-workflow="${w.id}" ${w.enabled ? 'checked' : ''}>Active</label><button class="icon-button" data-action="edit-workflow" aria-label="Edit approval flow">${icon('settings', 17)}</button></div></div><div class="flow-canvas"><div class="canvas-label">STATE MAP <span>Initial state: ${esc(w.initial)}</span></div><div class="state-track">${state.options.map((s, i) => `<div class="state-node ${s === w.initial ? 'initial' : ''}"><span>${s === w.initial ? '<i></i>' : icon('check', 12)}</span>${esc(s)}<small>${w.transitions.filter((t) => t.from === s).length} outgoing</small></div>${i < state.options.length - 1 ? '<div class="state-spacer">·</div>' : ''}`).join('')}</div><small class="canvas-note">State overview · Valid connections are defined in the transition rules below.</small></div></div><div class="panel transitions-panel"><div class="subheading"><div><h3>Allowed moves</h3><p class="muted">Each rule defines one permitted move between states.</p></div><button class="button small" data-action="new-transition">${icon('plus', 14)}Add allowed move</button></div>${w.transitions.length ? w.transitions.map((t) => `<button class="transition-row" data-edit-transition="${t.id}"><span class="transition-icon">${icon('flow', 18)}</span><span class="transition-copy"><strong>${esc(t.name)}</strong><small>${t.condition ? `${esc(m.fields.find((f) => f.id === t.condition.field)?.name)} ${esc(t.condition.operator)} ${esc(t.condition.value)}` : 'No condition · always available to allowed roles'}${t.action ? ' · sets ' + esc(m.fields.find((f) => f.id === t.action.field)?.name) : ''}</small></span><span class="transition-states">${badge(t.from)}${icon('arrow', 14)}${badge(t.to, 'green')}</span><span class="transition-roles">${t.roles.length} role${t.roles.length === 1 ? '' : 's'}</span>${icon('chevron', 15)}</button>`).join('') : '<p class="muted">No transitions yet. Add the first step in this process.</p>'}</div><div class="info-box">${icon('flow', 18)}<p>Transitions run atomically with record validation and an audit event. Users cannot change a workflow state through a regular form.</p></div></section></div>`}`;
+  return `${header('APPLICATION / LOGIC', 'Who reviews or approves the work?', 'Choose statuses and allowed moves. A missing Status field can be created here.', `<button class="primary" data-action="new-workflow">${icon('plus', 16)}New approval flow</button>`)}${!w ? empty('Turn a process into a workflow', 'Add a select field to a model, then connect its states with transitions.', 'new-workflow', 'Create workflow') : `<div class="workspace-grid"><aside class="list-panel"><div class="list-title">WORKFLOWS <span>${d.workflows.length}</span></div>${d.workflows.map((x) => `<button class="list-item ${x.id === w.id ? 'active' : ''}" data-select-workflow="${x.id}">${icon('flow', 17)}<span>${esc(x.name)}<small>${esc(modelName(x.model))}</small></span><span class="status-dot ${x.enabled ? 'on' : ''}"></span></button>`).join('')}</aside><section class="workflow-editor"><div class="panel"><div class="editor-heading"><div><h2>${esc(w.name)}</h2><p class="muted">${esc(m.name)} <span class="divider-dot">·</span> State field: ${esc(state.name)}</p></div><div class="inline-actions"><label class="switch-label"><input type="checkbox" data-enable-workflow="${w.id}" ${w.enabled ? 'checked' : ''}>Active</label><button class="icon-button" data-action="edit-workflow" aria-label="Edit approval flow">${icon('settings', 17)}</button></div></div><div class="flow-canvas"><div class="canvas-label">WORKFLOW MAP <span>Start: ${esc(w.initial)} · click a state to give it a time limit</span></div><div data-workflow-graph></div></div></div><div class="panel transitions-panel"><div class="subheading"><div><h3>Allowed moves</h3><p class="muted">Each rule defines one permitted move between states.</p></div><button class="button small" data-action="new-transition">${icon('plus', 14)}Add allowed move</button></div>${w.transitions.length ? w.transitions.map((t) => `<button class="transition-row" data-edit-transition="${t.id}"><span class="transition-icon">${icon('flow', 18)}</span><span class="transition-copy"><strong>${esc(t.name)}</strong><small>${t.condition ? `${esc(m.fields.find((f) => f.id === t.condition.field)?.name)} ${esc(t.condition.operator)} ${esc(t.condition.value)}` : 'No condition · always available to allowed roles'}${t.action ? ' · sets ' + esc(m.fields.find((f) => f.id === t.action.field)?.name) : ''}</small></span><span class="transition-states">${badge(t.from)}${icon('arrow', 14)}${badge(t.to, 'green')}</span><span class="transition-roles">${t.roles.length} role${t.roles.length === 1 ? '' : 's'}</span>${icon('chevron', 15)}</button>`).join('') : '<p class="muted">No transitions yet. Add the first step in this process.</p>'}</div><div class="info-box">${icon('flow', 18)}<p>Transitions run atomically with record validation and an audit event. Users cannot change a workflow state through a regular form.</p></div></section></div>`}`;
 }
 const badgeColors = ['gray', 'green', 'blue', 'amber', 'red', 'purple', 'teal', 'pink'];
 /** List-screen options for one model: view, columns, order, filter, grouping, colours. */
@@ -769,6 +770,7 @@ function render() {
   if ($('#inbox-mount'))
     mountInbox($('#inbox-mount'), `/api/apps/${d.id}`).catch((e) => toast(e.message, true));
   if ($('#report-mount')) mountReports($('#report-mount'), d, `/api/apps/${d.id}`);
+  if ($('[data-workflow-graph]')) mountWorkflowGraph($('[data-workflow-graph]'));
   if ($('#versions-mount'))
     mountVersions($('#versions-mount'), d, `/api/apps/${d.id}`, pendingMigration, async (next) => {
       d = next;
@@ -1221,7 +1223,133 @@ function workflowDialog(edit = false) {
     }),
   );
 }
-function transitionDialog(id) {
+/** The workflow map of the selected workflow, wired to the move and time-limit dialogs. */
+function mountWorkflowGraph(target) {
+  const w = workflow(),
+    m = d.models.find((x) => x.id === w.model),
+    field = m.fields.find((f) => f.id === w.field);
+  workflowGraph(target, {
+    states: field.options,
+    initial: w.initial,
+    transitions: w.transitions,
+    layout: w.layout,
+    timers: (d.automations || []).filter(
+      (a) => a.trigger === 'state_age' && a.age?.workflow === w.id,
+    ),
+    onEditTransition: (id) => transitionDialog(id),
+    onAddTransition: (from, to) => transitionDialog(undefined, { from, to }),
+    onSelectState: (state) => timeLimitDialog(state),
+    onEditTimer: (id) => {
+      const rule = d.automations.find((a) => a.id === id);
+      timeLimitDialog(rule.age.state, rule);
+    },
+    onLayout: safe(async (layout) => {
+      await save((n) => {
+        const target = n.workflows.find((x) => x.id === w.id);
+        if (layout) target.layout = layout;
+        else delete target.layout;
+      }, 'Workflow map saved');
+    }),
+  });
+}
+/** A time limit on a state: after a while, notify or e-mail a role, and optionally move on. */
+function timeLimitDialog(state, rule) {
+  const w = workflow(),
+    m = d.models.find((x) => x.id === w.model),
+    readers = d.roles.filter((r) => r.permissions.some((p) => p.model === m.id && p.read)),
+    moves = w.transitions.filter((t) => t.from === state),
+    notify = rule?.actions.find((a) => a.type === 'notify'),
+    email = rule?.actions.find((a) => a.type === 'email'),
+    move = rule?.actions.find((a) => a.type === 'transition'),
+    minutes = rule?.age.minutes ?? 1440,
+    unit = minutes % 1440 === 0 ? 'days' : minutes % 60 === 0 ? 'hours' : 'minutes',
+    amount = unit === 'days' ? minutes / 1440 : unit === 'hours' ? minutes / 60 : minutes,
+    title = m.fields[0];
+  const roleOptions = (current) =>
+    readers
+      .map(
+        (r) =>
+          `<option value="${r.id}" ${r.id === current ? 'selected' : ''}>${esc(r.name)}</option>`,
+      )
+      .join('');
+  const dialog = openDialog(
+    rule ? 'Edit time limit' : `Time limit for ${esc(state)}`,
+    esc(`${w.name} · ${state}`.toUpperCase()),
+    `<p class="muted">When a ${esc(m.name.toLowerCase().replace(/s$/, ''))} stays in <b>${esc(state)}</b> longer than this, Forma acts once for that stay. The clock starts again whenever it comes back to ${esc(state)}.</p><label>Name<input name="name" required maxlength="120" value="${esc(rule?.name || `${state} for too long`)}"></label><div class="form-grid"><label>After<input name="amount" type="number" min="1" max="525600" required value="${amount}"></label><label>Unit<select name="unit">${[
+      ['minutes', 'Minutes'],
+      ['hours', 'Hours'],
+      ['days', 'Days'],
+    ]
+      .map(([v, n]) => `<option value="${v}" ${v === unit ? 'selected' : ''}>${n}</option>`)
+      .join(
+        '',
+      )}</select></label></div><div class="optional-rule"><label class="check-label"><input type="checkbox" name="doNotify" ${!rule || notify ? 'checked' : ''}>Notify in the app</label><div class="form-grid"><label>Who<select name="notifyRole">${roleOptions(notify?.role || 'admin')}</select></label></div></div><div class="optional-rule"><label class="check-label"><input type="checkbox" name="doEmail" ${email ? 'checked' : ''}>Send an e-mail</label><div class="form-grid"><label>To everyone with the role<select name="emailRole">${roleOptions(email?.to?.slice(5) || 'admin')}</select></label></div></div><div class="optional-rule"><label class="check-label"><input type="checkbox" name="doMove" ${move ? 'checked' : ''} ${moves.length ? '' : 'disabled'}>Then move it on automatically</label><div class="form-grid"><label>Using the move<select name="move" ${moves.length ? '' : 'disabled'}>${moves.map((t) => `<option value="${t.id}" ${t.id === move?.transition ? 'selected' : ''}>${esc(t.name)} → ${esc(t.to)}</option>`).join('') || '<option>No moves start from this state yet</option>'}</select></label></div></div><label class="check-label"><input type="checkbox" name="enabled" ${!rule || rule.enabled ? 'checked' : ''}>Turn this time limit on</label><p class="muted">Checked about once a minute while the app is running. Until the app is on a server, e-mails wait in the Email outbox.</p>`,
+    async (f) => {
+      const factor = { minutes: 1, hours: 60, days: 1440 }[f.get('unit')],
+        total = Math.round(Number(f.get('amount')) * factor),
+        actions = [],
+        message = `{{${title.id}}} has been in ${state} for ${f.get('amount')} ${f.get('unit')}.`;
+      if (f.has('doNotify'))
+        actions.push({
+          type: 'notify',
+          role: f.get('notifyRole'),
+          title: `Waiting in ${state}: {{${title.id}}}`.slice(0, 120),
+          message,
+        });
+      if (f.has('doEmail'))
+        actions.push({
+          type: 'email',
+          to: 'role:' + f.get('emailRole'),
+          subject: `Waiting in ${state}: {{${title.id}}}`.slice(0, 200),
+          message: message + '\n\nPlease follow up.',
+        });
+      let runAs = 'admin';
+      if (f.has('doMove')) {
+        const t = w.transitions.find((x) => x.id === f.get('move'));
+        // The step runs as a role that may run it and edit the record.
+        runAs =
+          t.roles.find((id) =>
+            d.roles.find((r) => r.id === id)?.permissions.some((p) => p.model === m.id && p.update),
+          ) || t.roles[0];
+        actions.push({ type: 'transition', workflow: w.id, transition: t.id });
+      }
+      if (!actions.length) throw new Error('Choose at least one thing to do.');
+      const next = {
+        id:
+          rule?.id ||
+          unique(
+            /^[a-z]/i.test(state) ? 'limit ' + state : 'time limit ' + Date.now().toString(36),
+            d.automations || [],
+          ),
+        name: f.get('name').trim(),
+        model: m.id,
+        enabled: f.has('enabled'),
+        trigger: 'state_age',
+        runAs,
+        age: { workflow: w.id, state, minutes: total },
+        actions,
+      };
+      await save((n) => {
+        n.automations = n.automations || [];
+        if (rule) n.automations = n.automations.map((a) => (a.id === rule.id ? next : a));
+        else n.automations.push(next);
+      }, 'Time limit saved');
+    },
+    rule
+      ? '<button type="button" class="danger-text" data-remove-limit>Remove time limit</button>'
+      : '',
+  );
+  dialog.querySelector('[data-remove-limit]')?.addEventListener(
+    'click',
+    safe(async (e) => {
+      if (!confirmButton(e.target)) return;
+      await save((n) => (n.automations = n.automations.filter((a) => a.id !== rule.id)));
+      dialog.close();
+      render();
+    }),
+  );
+}
+function transitionDialog(id, prefill = {}) {
   let readConditions = () => undefined;
   const w = workflow(),
     m = d.models.find((m) => m.id === w.model),
@@ -1248,7 +1376,7 @@ function transitionDialog(id) {
   const dialog = openDialog(
     t ? 'Edit transition' : 'Add allowed move',
     esc(w.name.toUpperCase()),
-    `<label>Distinct reviewers required<input name="approvals" type="number" min="1" max="20" value="${t?.approvals || 1}"></label><p class="muted">Two or more approvals keep the record in its current state until enough different user accounts approve. Editing the record or definition starts a new approval round.</p><label>Action label<input name="name" required maxlength="120" placeholder="e.g. Approve request" value="${esc(t?.name || '')}"></label><div class="form-grid"><label>From state<select name="from">${states(t?.from)}</select></label><label>To state<select name="to">${states(t?.to || field.options[1])}</select></label></div><fieldset class="checkbox-list inline"><legend>Who can run this action?</legend>${d.roles.map((r) => `<label><input name="roles" value="${r.id}" type="checkbox" ${(!t && r.id === 'admin') || t?.roles.includes(r.id) ? 'checked' : ''}>${esc(r.name)}</label>`).join('')}</fieldset><div class="optional-rule"><label class="check-label"><input type="checkbox" name="hasCondition" ${t?.condition ? 'checked' : ''}>Require a condition</label><div data-condition class="rule-fields"><label>Field<select name="conditionField">${fieldOptions(t?.condition?.field)}</select></label><div class="form-grid"><label>Comparison<select name="operator">${[
+    `<label>Distinct reviewers required<input name="approvals" type="number" min="1" max="20" value="${t?.approvals || 1}"></label><p class="muted">Two or more approvals keep the record in its current state until enough different user accounts approve. Editing the record or definition starts a new approval round.</p><label>Action label<input name="name" required maxlength="120" placeholder="e.g. Approve request" value="${esc(t?.name || '')}"></label><div class="form-grid"><label>From state<select name="from">${states(t?.from || prefill.from)}</select></label><label>To state<select name="to">${states(t?.to || prefill.to || field.options.find((s) => s !== prefill.from && !w.transitions.some((x) => x.from === prefill.from && x.to === s)) || field.options[1])}</select></label></div><fieldset class="checkbox-list inline"><legend>Who can run this action?</legend>${d.roles.map((r) => `<label><input name="roles" value="${r.id}" type="checkbox" ${(!t && r.id === 'admin') || t?.roles.includes(r.id) ? 'checked' : ''}>${esc(r.name)}</label>`).join('')}</fieldset><div class="optional-rule"><label class="check-label"><input type="checkbox" name="hasCondition" ${t?.condition ? 'checked' : ''}>Require a condition</label><div data-condition class="rule-fields"><label>Field<select name="conditionField">${fieldOptions(t?.condition?.field)}</select></label><div class="form-grid"><label>Comparison<select name="operator">${[
       ['eq', 'Equals'],
       ['neq', 'Does not equal'],
       ['gt', 'Greater than'],

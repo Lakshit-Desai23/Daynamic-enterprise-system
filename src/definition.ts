@@ -256,6 +256,24 @@ export function validateDefinition(input: unknown): Definition {
         ).length === 1,
       'Only one active workflow may control a state field.',
     );
+    if (w.layout !== undefined)
+      assert(
+        w.layout &&
+          typeof w.layout === 'object' &&
+          !Array.isArray(w.layout) &&
+          Object.entries(w.layout).every(
+            ([s, p]) =>
+              state.options!.includes(s) &&
+              p &&
+              Number.isFinite(p.x) &&
+              Number.isFinite(p.y) &&
+              p.x >= 0 &&
+              p.y >= 0 &&
+              p.x <= 5000 &&
+              p.y <= 5000,
+          ),
+        `${w.name}: invalid workflow map layout.`,
+      );
     uniqueIds(w.transitions, 'transitions');
     for (const t of w.transitions) {
       assert(

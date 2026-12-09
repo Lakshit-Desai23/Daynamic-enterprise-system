@@ -1,6 +1,13 @@
 import { request, esc } from './runtime.js';
 import { mountJobs, mountEmailOutbox, showRunDialog } from './automation-runtime.js';
-const freshAction = (type, m, d) =>
+const freshAction = (type, m, d) => {
+  if (type === 'transition') {
+    const w = d.workflows.find((w) => w.model === m.id && w.transitions.length);
+    return { type, workflow: w?.id || '', transition: w?.transitions[0]?.id || '' };
+  }
+  return freshOther(type, m, d);
+};
+const freshOther = (type, m, d) =>
   type === 'update'
     ? {
         type,
@@ -40,7 +47,7 @@ const freshAction = (type, m, d) =>
 export async function mountAutomationStudio(root, d, base, save, onChange) {
   root.classList.add('feature-panel');
   const rules = d.automations || [];
-  root.innerHTML = `<div class="feature-heading"><div><h2>Rules that move work forward</h2><p>React to record changes, schedule a process, and connect ordered actions.</p></div><button data-new-rule class="primary" ${!d.models.length ? 'disabled' : ''}>+ New automation</button></div><div class="automation-rule-grid">${rules.map((r) => `<article><div><span class="job-status ${r.enabled ? 'succeeded' : 'cancelled'}">${r.enabled ? 'Enabled' : 'Disabled'}</span><small>${esc(r.trigger)}</small></div><h3>${esc(r.name)}</h3><p>${esc(d.models.find((m) => m.id === r.model)?.name || r.model)} · ${r.actions.length} action${r.actions.length === 1 ? '' : 's'}${r.trigger === 'schedule' ? ' · every ' + r.schedule.minutes + ' minutes' : ''}</p><ol>${r.actions.map((a) => `<li>${a.type === 'update' ? 'Set ' + esc(a.field) : a.type === 'notify' ? 'Notify ' + esc(a.role) : a.type === 'email' ? 'Email ' + esc(a.to.replace(':', ' ')) : 'WhatsApp template ' + esc(a.template)}</li>`).join('')}</ol><footer><button data-edit-rule="${r.id}">Edit rule</button><button data-test-rule="${r.id}">Preview / run</button></footer></article>`).join('') || '<div class="feature-empty"><h3>Start with one useful rule.</h3><p>For example, notify an approver when a request is submitted.</p></div>'}</div><div data-jobs></div><div data-outbox></div>`;
+  root.innerHTML = `<div class="feature-heading"><div><h2>Rules that move work forward</h2><p>React to record changes, schedule a process, and connect ordered actions.</p></div><button data-new-rule class="primary" ${!d.models.length ? 'disabled' : ''}>+ New automation</button></div><div class="automation-rule-grid">${rules.map((r) => `<article><div><span class="job-status ${r.enabled ? 'succeeded' : 'cancelled'}">${r.enabled ? 'Enabled' : 'Disabled'}</span><small>${esc(r.trigger)}</small></div><h3>${esc(r.name)}</h3><p>${esc(d.models.find((m) => m.id === r.model)?.name || r.model)} · ${r.actions.length} action${r.actions.length === 1 ? '' : 's'}${r.trigger === 'schedule' ? ' · every ' + r.schedule.minutes + ' minutes' : ''}${r.trigger === 'state_age' ? ' · after ' + r.age.minutes + ' minutes in ' + esc(r.age.state) : ''}</p><ol>${r.actions.map((a) => `<li>${a.type === 'update' ? 'Set ' + esc(a.field) : a.type === 'notify' ? 'Notify ' + esc(a.role) : a.type === 'email' ? 'Email ' + esc(a.to.replace(':', ' ')) : a.type === 'transition' ? 'Run step ' + esc(a.transition) : 'WhatsApp template ' + esc(a.template)}</li>`).join('')}</ol><footer><button data-edit-rule="${r.id}">Edit rule</button><button data-test-rule="${r.id}">Preview / run</button></footer></article>`).join('') || '<div class="feature-empty"><h3>Start with one useful rule.</h3><p>For example, notify an approver when a request is submitted.</p></div>'}</div><div data-jobs></div><div data-outbox></div>`;
   const refreshJobs = () => {
     mountEmailOutbox(root.querySelector('[data-outbox]'), d, base).catch(() => {});
     return mountJobs(root.querySelector('[data-jobs]'), d, base);
@@ -101,6 +108,12 @@ function editAutomation(d, rule, save, onChange) {
     draft.condition = field
       ? { field, operator: f.get('conditionOperator'), value: f.get('conditionValue') }
       : undefined;
+    if (draft.trigger === 'state_age') {
+      const value = String(f.get('ageState') || ''),
+        cut = value.indexOf('|'),
+        [workflow, state] = [value.slice(0, cut), value.slice(cut + 1)];
+      draft.age = { workflow, state, minutes: Number(f.get('ageMinutes')) };
+    }
     if (draft.trigger === 'schedule') {
       const raw = f.get('startsAt');
       draft.schedule = {
@@ -123,6 +136,10 @@ function editAutomation(d, rule, save, onChange) {
         return { type: kind, role: get('role'), title: get('title'), message: get('message') };
       if (kind === 'email')
         return { type: kind, to: get('to'), subject: get('subject'), message: get('message') };
+      if (kind === 'transition') {
+        const [workflow, transition] = get('step').split('|');
+        return { type: kind, workflow, transition };
+      }
       return {
         type: kind,
         phoneField: get('phoneField'),
@@ -142,6 +159,8 @@ function editAutomation(d, rule, save, onChange) {
           .filter(filter)
           .map((f) => option(f.id, f.name, current))
           .join('');
+    const flowsOf = d.workflows.filter((w) => w.model === m.id),
+      stateField = (w) => m.fields.find((f) => f.id === w.field);
     const localStart = draft.schedule?.startsAt ? new Date(draft.schedule.startsAt) : new Date();
     const local = Number.isFinite(localStart.getTime())
       ? new Date(localStart.getTime() - localStart.getTimezoneOffset() * 60000)
@@ -153,11 +172,12 @@ function editAutomation(d, rule, save, onChange) {
       ['updated', 'Record updated'],
       ['transition', 'Workflow state changed'],
       ['schedule', 'Scheduled interval'],
+      ...(flowsOf.length ? [['state_age', 'Stays in a state too long']] : []),
     ]
       .map(([v, n]) => option(v, n, draft.trigger))
       .join(
         '',
-      )}</select></label><label>Run with role<select name="runAs">${d.roles.map((r) => option(r.id, r.name, draft.runAs)).join('')}</select></label></div><label class="feature-check"><input name="enabled" type="checkbox" ${draft.enabled ? 'checked' : ''}>Enable this automation</label>${draft.trigger === 'schedule' ? `<div class="feature-form-grid"><label>Every (minutes)<input name="minutes" type="number" min="1" max="525600" required value="${draft.schedule?.minutes || 60}"></label><label>Start time (your local timezone)<input name="startsAt" type="datetime-local" required value="${local}"></label></div><p class="feature-muted">Intervals run while the server is open. Missed intervals are coalesced into one scan after restart.</p>` : ''}<section class="automation-condition"><h3>Only when (optional)</h3><div class="feature-form-grid"><label>Field<select name="conditionField"><option value="">Always</option>${fieldOptions(draft.condition?.field)}</select></label><label>Comparison<select name="conditionOperator">${[
+      )}</select></label><label>Run with role<select name="runAs">${d.roles.map((r) => option(r.id, r.name, draft.runAs)).join('')}</select></label></div><label class="feature-check"><input name="enabled" type="checkbox" ${draft.enabled ? 'checked' : ''}>Enable this automation</label>${draft.trigger === 'schedule' ? `<div class="feature-form-grid"><label>Every (minutes)<input name="minutes" type="number" min="1" max="525600" required value="${draft.schedule?.minutes || 60}"></label><label>Start time (your local timezone)<input name="startsAt" type="datetime-local" required value="${local}"></label></div><p class="feature-muted">Intervals run while the server is open. Missed intervals are coalesced into one scan after restart.</p>` : ''}${draft.trigger === 'state_age' ? `<div class="feature-form-grid"><label>State<select name="ageState">${flowsOf.flatMap((w) => (stateField(w)?.options || []).map((s) => option(w.id + '|' + s, (flowsOf.length > 1 ? w.name + ': ' : '') + s, (draft.age?.workflow || '') + '|' + (draft.age?.state || '')))).join('')}</select></label><label>After (minutes)<input name="ageMinutes" type="number" min="5" max="525600" required value="${draft.age?.minutes || 1440}"></label></div><p class="feature-muted">Runs once each time a record has stayed in this state for this long. 1440 minutes is one day.</p>` : ''}<section class="automation-condition"><h3>Only when (optional)</h3><div class="feature-form-grid"><label>Field<select name="conditionField"><option value="">Always</option>${fieldOptions(draft.condition?.field)}</select></label><label>Comparison<select name="conditionOperator">${[
       ['eq', 'Equals'],
       ['neq', 'Does not equal'],
       ['gt', 'Greater than'],
@@ -177,6 +197,9 @@ function editAutomation(d, rule, save, onChange) {
             ['email', 'Send an email'],
             ['update', 'Update a field'],
             ['whatsapp', 'WhatsApp template'],
+            ...(d.workflows.some((w) => w.model === m.id && w.transitions.length)
+              ? [['transition', 'Run a workflow step']]
+              : []),
           ]
             .map(([v, n]) => option(v, n, a.type))
             .join(
@@ -186,18 +209,32 @@ function editAutomation(d, rule, save, onChange) {
               ? `<div class="feature-form-grid"><label>Target field<select data-prop="field">${fieldOptions(a.field, (f) => !f.formula && !f.rollup && !d.workflows.some((w) => w.enabled && w.model === m.id && w.field === f.id))}</select></label><label>Copy from (optional)<select data-prop="source"><option value="">Use fixed value</option>${fieldOptions(a.source)}</select></label><label>Fixed value<input data-prop="value" value="${esc(a.value)}" placeholder="true / false for booleans"></label></div>`
               : a.type === 'notify'
                 ? `<label>Recipient role<select data-prop="role">${d.roles.map((r) => option(r.id, r.name, a.role)).join('')}</select></label><label>Title<input data-prop="title" maxlength="120" required value="${esc(a.title)}"></label><label>Message<textarea data-prop="message" maxlength="2000" rows="3">${esc(a.message)}</textarea></label><div class="template-field-buttons"><small>Insert a field into the message:</small>${m.fields.map((f) => `<button type="button" data-insert-field="${f.id}">${esc(f.name)}</button>`).join('')}</div>`
-                : a.type === 'email'
-                  ? `<label>Send to<select data-prop="to">${[
-                      ...m.fields
-                        .filter((f) => f.type === 'email')
-                        .map((f) => ['field:' + f.id, 'The address in ' + f.name]),
-                      ...d.roles.map((r) => ['role:' + r.id, 'Everyone with the role ' + r.name]),
-                    ]
-                      .map(([v, n]) => option(v, n, a.to))
+                : a.type === 'transition'
+                  ? `<label>Workflow step<select data-prop="step">${flowsOf
+                      .flatMap((w) =>
+                        w.transitions.map((t) =>
+                          option(
+                            w.id + '|' + t.id,
+                            `${t.name} (${t.from} → ${t.to})`,
+                            a.workflow + '|' + a.transition,
+                          ),
+                        ),
+                      )
                       .join(
                         '',
-                      )}</select></label><label>Subject<input data-prop="subject" maxlength="200" required value="${esc(a.subject)}"></label><label>Message<textarea data-prop="message" maxlength="5000" rows="5">${esc(a.message)}</textarea></label><div class="template-field-buttons"><small>Insert a field into the message:</small>${m.fields.map((f) => `<button type="button" data-insert-field="${f.id}">${esc(f.name)}</button>`).join('')}</div><p class="feature-muted">Test mode: emails are kept in the Email outbox below and are not sent yet. People only see fields their role can see.</p>`
-                  : `<div class="feature-form-grid"><label>Recipient phone field<select data-prop="phoneField">${fieldOptions(a.phoneField, (f) => ['text', 'phone'].includes(f.type))}</select></label><label>Consent field<select data-prop="consentField">${fieldOptions(a.consentField, (f) => f.type === 'boolean')}</select></label><label>Approved template name<input data-prop="template" value="${esc(a.template)}" placeholder="order_update" required></label><label>Template language<input data-prop="language" value="${esc(a.language || 'en_US')}" required></label></div><label>Body parameters, in template order</label>${(a.parameters || []).map((p, n) => `<div class="template-parameter"><span>${n + 1}</span><select data-parameter><option value="">Remove parameter</option>${fieldOptions(p)}</select></div>`).join('')}<button type="button" data-add-parameter="${index}" class="button small">+ Add body parameter</button><p class="feature-muted">This sends through this client's connector. Consent must be true on the chosen record. Start in test mode.</p>`
+                      )}</select></label><p class="feature-muted">Runs as the role chosen above, which must be allowed to run this step.</p>`
+                  : a.type === 'email'
+                    ? `<label>Send to<select data-prop="to">${[
+                        ...m.fields
+                          .filter((f) => f.type === 'email')
+                          .map((f) => ['field:' + f.id, 'The address in ' + f.name]),
+                        ...d.roles.map((r) => ['role:' + r.id, 'Everyone with the role ' + r.name]),
+                      ]
+                        .map(([v, n]) => option(v, n, a.to))
+                        .join(
+                          '',
+                        )}</select></label><label>Subject<input data-prop="subject" maxlength="200" required value="${esc(a.subject)}"></label><label>Message<textarea data-prop="message" maxlength="5000" rows="5">${esc(a.message)}</textarea></label><div class="template-field-buttons"><small>Insert a field into the message:</small>${m.fields.map((f) => `<button type="button" data-insert-field="${f.id}">${esc(f.name)}</button>`).join('')}</div><p class="feature-muted">Test mode: emails are kept in the Email outbox below and are not sent yet. People only see fields their role can see.</p>`
+                    : `<div class="feature-form-grid"><label>Recipient phone field<select data-prop="phoneField">${fieldOptions(a.phoneField, (f) => ['text', 'phone'].includes(f.type))}</select></label><label>Consent field<select data-prop="consentField">${fieldOptions(a.consentField, (f) => f.type === 'boolean')}</select></label><label>Approved template name<input data-prop="template" value="${esc(a.template)}" placeholder="order_update" required></label><label>Template language<input data-prop="language" value="${esc(a.language || 'en_US')}" required></label></div><label>Body parameters, in template order</label>${(a.parameters || []).map((p, n) => `<div class="template-parameter"><span>${n + 1}</span><select data-parameter><option value="">Remove parameter</option>${fieldOptions(p)}</select></div>`).join('')}<button type="button" data-add-parameter="${index}" class="button small">+ Add body parameter</button><p class="feature-muted">This sends through this client's connector. Consent must be true on the chosen record. Start in test mode.</p>`
           }</section>`,
       )
       .join(

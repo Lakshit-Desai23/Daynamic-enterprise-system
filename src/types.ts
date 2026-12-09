@@ -159,6 +159,8 @@ export type Workflow = {
   initial: string;
   enabled: boolean;
   transitions: Transition[];
+  /** Where each state sits on the workflow map, when it was arranged by hand. */
+  layout?: Record<string, { x: number; y: number }>;
 };
 export type AutomationAction =
   | { type: 'update'; field: string; value: string; source?: string }
@@ -168,6 +170,8 @@ export type AutomationAction =
    * record ("field:<id>"). Recorded in the email outbox; no mail server is contacted yet.
    */
   | { type: 'email'; to: string; subject: string; message: string }
+  /** Runs a workflow step as the automation's role, e.g. to move a record on after a delay. */
+  | { type: 'transition'; workflow: string; transition: string }
   | {
       type: 'whatsapp';
       phoneField: string;
@@ -181,10 +185,12 @@ export type Automation = {
   name: string;
   model: string;
   enabled: boolean;
-  trigger: 'created' | 'updated' | 'transition' | 'schedule';
+  trigger: 'created' | 'updated' | 'transition' | 'schedule' | 'state_age';
   runAs: string;
   condition?: Condition;
   schedule?: { minutes: number; startsAt: string };
+  /** For state_age: runs once each time a record has stayed in a workflow state this long. */
+  age?: { workflow: string; state: string; minutes: number };
   actions: AutomationAction[];
 };
 export type DashboardWidget = {

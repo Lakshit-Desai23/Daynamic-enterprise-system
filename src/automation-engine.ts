@@ -48,7 +48,8 @@ export class AutomationEngine {
       CREATE TABLE IF NOT EXISTS automation_schedules (app TEXT NOT NULL,rule TEXT NOT NULL,hash TEXT NOT NULL,next INTEGER NOT NULL,PRIMARY KEY(app,rule));
       CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY,app TEXT NOT NULL,user TEXT NOT NULL,model TEXT NOT NULL,record TEXT,title TEXT NOT NULL,message TEXT NOT NULL,is_read INTEGER NOT NULL DEFAULT 0,job TEXT NOT NULL,step INTEGER NOT NULL,at TEXT NOT NULL,UNIQUE(job,step,user));
       CREATE TABLE IF NOT EXISTS email_outbox (id TEXT PRIMARY KEY,app TEXT NOT NULL,model TEXT NOT NULL,record TEXT,to_address TEXT NOT NULL,to_name TEXT,subject TEXT NOT NULL,body TEXT NOT NULL,status TEXT NOT NULL,job TEXT NOT NULL,step INTEGER NOT NULL,at TEXT NOT NULL,UNIQUE(job,step,to_address));
-      CREATE INDEX IF NOT EXISTS email_outbox_recent ON email_outbox(app,at);`);
+      CREATE INDEX IF NOT EXISTS email_outbox_recent ON email_outbox(app,at);
+      CREATE INDEX IF NOT EXISTS audit_record_events ON audit(app,model,record,event);`);
     store.onEvent = (app, model, row, event, actor) => {
       if (typeof actor !== 'string' && actor.automation) return;
       const d = store.definition(app);
@@ -92,7 +93,51 @@ export class AutomationEngine {
       );
     return id;
   }
+  /** When a record entered its current workflow state: its last workflow step, else its creation. */
+  enteredAt(app: string, model: string, record: string) {
+    const row = this.store
+      .tenant(app)
+      .prepare(
+        "SELECT COALESCE((SELECT MAX(at) FROM audit WHERE app=? AND model=? AND record=? AND event='workflow.transition'),(SELECT created FROM records WHERE app=? AND model=? AND id=?)) AS entered",
+      )
+      .get(app, model, record, app, model, record);
+    return String(row?.entered ?? '');
+  }
+  lastAgeScan = 0;
+  /** Queues a job for each record that has stayed in a state past a time limit, once per stay. */
+  scanStateAges() {
+    const now = this.now();
+    if (now - this.lastAgeScan < 60000) return;
+    this.lastAgeScan = now;
+    for (const d of this.store.apps())
+      for (const rule of d.automations || []) {
+        if (!rule.enabled || rule.trigger !== 'state_age' || !rule.age) continue;
+        const w = d.workflows.find((w) => w.id === rule.age!.workflow && w.enabled);
+        if (!w) continue;
+        const limit = now - rule.age.minutes * 60000,
+          stale = this.store
+            .tenant(d.id)
+            .prepare(
+              "SELECT r.id,COALESCE((SELECT MAX(a.at) FROM audit a WHERE a.app=r.app AND a.model=r.model AND a.record=r.id AND a.event='workflow.transition'),r.created) AS entered FROM records r WHERE r.app=? AND r.model=? AND json_extract(r.payload,?)=? LIMIT 2000",
+            )
+            .all(d.id, rule.model, '$.' + w.field, rule.age.state)
+            .filter((r) => Date.parse(String(r.entered)) <= limit)
+            .slice(0, 500);
+        for (const r of stale) {
+          const row = this.store.get(d.id, rule.model, String(r.id));
+          if (!matches(rule, row.values)) continue;
+          this.enqueue(
+            d.id,
+            rule,
+            row,
+            `age:${d.id}:${rule.id}:${hash(rule.age)}:${row.id}:${r.entered}`,
+            `age:${d.id}:${row.id}:${r.entered}`,
+          );
+        }
+      }
+  }
   schedule() {
+    this.scanStateAges();
     this.store.transaction(() => {
       const now = this.now();
       for (const d of this.store.apps())
@@ -166,7 +211,12 @@ export class AutomationEngine {
           title: render(action.title, values).slice(0, 120),
           message: render(action.message, values).slice(0, 2000),
         });
-      else
+      else if (action.type === 'transition') {
+        const t = d.workflows
+          .find((w) => w.id === action.workflow)
+          ?.transitions.find((t) => t.id === action.transition);
+        actions.push({ type: 'transition', name: t?.name, from: t?.from, to: t?.to });
+      } else
         actions.push({
           type: 'whatsapp',
           template: action.template,
@@ -349,6 +399,18 @@ export class AutomationEngine {
         this.finish(job, 'cancelled', 'Automation condition is not met.');
         return;
       }
+      if (rule.trigger === 'state_age' && Number(job.progress) === 0) {
+        // The record must still be in the same stay in that state.
+        const w = d.workflows.find((w) => w.id === rule.age!.workflow);
+        if (
+          !w ||
+          row.values[w.field] !== rule.age!.state ||
+          !String(job.dedupe).endsWith(':' + this.enteredAt(job.app, rule.model, row.id))
+        ) {
+          this.finish(job, 'cancelled', `The record is no longer in ${rule.age!.state}.`);
+          return;
+        }
+      }
       const actor: Principal = {
         role: rule.runAs,
         userId: 'automation:' + rule.id,
@@ -383,6 +445,26 @@ export class AutomationEngine {
               actor,
             );
             this.checkpoint(job, index, { type: 'update', field: action.field }, updated.revision);
+          });
+        } else if (action.type === 'transition') {
+          const { transition } = await import('./workflow.ts');
+          this.store.transaction(() => {
+            const moved = transition(
+              this.store,
+              job.app,
+              rule.model,
+              row.id,
+              action.workflow,
+              action.transition,
+              row.revision,
+              actor,
+            );
+            this.checkpoint(
+              job,
+              index,
+              { type: 'transition', transition: action.transition },
+              moved.revision,
+            );
           });
         } else if (action.type === 'notify') {
           this.store.transaction(() => {

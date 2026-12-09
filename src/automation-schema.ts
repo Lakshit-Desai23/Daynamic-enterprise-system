@@ -27,7 +27,7 @@ export function validateAutomations(d: Definition) {
         a.name.trim().length > 0 &&
         a.name.length <= 120 &&
         typeof a.enabled === 'boolean' &&
-        ['created', 'updated', 'transition', 'schedule'].includes(a.trigger),
+        ['created', 'updated', 'transition', 'schedule', 'state_age'].includes(a.trigger),
       'Invalid automation.',
     );
     assert(
@@ -45,6 +45,18 @@ export function validateAutomations(d: Definition) {
           Number.isFinite(Date.parse(a.schedule.startsAt)),
         'Choose a valid start time and interval of 1–525600 minutes.',
       );
+    if (a.trigger === 'state_age') {
+      const w = d.workflows.find((w) => w.id === a.age?.workflow && w.model === m.id),
+        state = w && m.fields.find((f) => f.id === w.field);
+      assert(
+        w && state?.options?.includes(a.age!.state),
+        'Choose a workflow state for the time limit.',
+      );
+      assert(
+        Number.isInteger(a.age!.minutes) && a.age!.minutes >= 5 && a.age!.minutes <= 525600,
+        'Choose a time limit from 5 minutes to one year.',
+      );
+    }
     if (a.condition) {
       const f = m.fields.find((f) => f.id === a.condition!.field);
       assert(
@@ -68,7 +80,7 @@ export function validateAutomations(d: Definition) {
     );
     for (const action of a.actions) {
       assert(
-        action && ['update', 'notify', 'email', 'whatsapp'].includes(action.type),
+        action && ['update', 'notify', 'email', 'whatsapp', 'transition'].includes(action.type),
         'Unknown automation action.',
       );
       if (action.type === 'update') {
@@ -105,6 +117,19 @@ export function validateAutomations(d: Definition) {
               : action.value;
           assert(validators[f.type](value, f), `Invalid automation value for ${f.name}.`);
         }
+      }
+      if (action.type === 'transition') {
+        const w = d.workflows.find((w) => w.id === action.workflow && w.model === m.id),
+          t = w?.transitions.find((t) => t.id === action.transition);
+        assert(w && t, 'Choose a workflow step to run.');
+        assert(
+          t.roles.includes(role.id) && role.permissions.some((p) => p.model === m.id && p.update),
+          `The role ${role.name} must be allowed to run “${t.name}” and to edit ${m.name}.`,
+        );
+        assert(
+          a.trigger !== 'state_age' || t.from === a.age!.state,
+          'After a time limit, choose a step that starts from that state.',
+        );
       }
       if (action.type === 'notify') {
         assert(
