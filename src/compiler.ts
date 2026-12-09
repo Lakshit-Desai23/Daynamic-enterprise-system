@@ -117,6 +117,7 @@ export async function compile(input: Definition, selected: string[]) {
     'src/mfa.ts',
     'src/members-api.ts',
     'src/data-tools.ts',
+    'src/saved-reports.ts',
     'src/definition.ts',
     'src/lifecycle.ts',
     'src/runtime-lock.ts',

@@ -4,6 +4,7 @@ import { readFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Store } from './src/store.ts';
 import { Auth } from './src/auth.ts';
+import { SavedReports } from './src/saved-reports.ts';
 import { membersApi } from './src/members-api.ts';
 import { queryRecords, report, reportRecords, exportCsv, importCsv } from './src/data-tools.ts';
 import { body, json, localRequest, headers, asset, failure } from './src/http.ts';
@@ -26,6 +27,8 @@ else
   );
 setupExperience(store);
 const auth = new Auth(store, false);
+const savedReports = new SavedReports(store, auth);
+savedReports.start();
 // AUTOMATION_SETUP
 installLocalTriggers(store);
 const server = createServer(async (req, res) => {
@@ -42,6 +45,14 @@ const server = createServer(async (req, res) => {
     if (await auth.handle(path, req, res)) return;
     const identity = auth.require(req),
       principal = auth.principal(identity, app);
+    const saved = path.match(
+      /^\/api\/(saved-reports|report-runs)(?:\/([\w-]+))?(?:\/(runs|send))?$/,
+    );
+    if (
+      saved &&
+      (await savedReports.handle(app, principal, saved[1], saved[2], saved[3], req, res))
+    )
+      return;
     // AUTOMATION_ROUTE
     const experience = path.match(
       /^\/api\/(search|pages|record-actions|onboarding|files)(?:\/([a-z0-9_]+))?(?:\/([\w-]+))?$/,
@@ -122,6 +133,7 @@ server.listen(Number(process.env.PORT ?? 4318), '127.0.0.1', () =>
 for (const signal of ['SIGTERM', 'SIGINT'] as const)
   process.on(signal, () =>
     server.close(async () => {
+      savedReports.stop();
       // AUTOMATION_STOP
       store.close();
       await releaseLock();

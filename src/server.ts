@@ -24,6 +24,7 @@ import {
   saveRelease,
   releases,
 } from './lifecycle.ts';
+import { SavedReports } from './saved-reports.ts';
 import { queryRecords, report, reportRecords, exportCsv, importCsv } from './data-tools.ts';
 import { AutomationEngine } from './automation-engine.ts';
 import { ConnectorVault } from './connectors.ts';
@@ -55,6 +56,8 @@ const automations = new AutomationEngine(store, (app, action, values, key) =>
   vault.send(app, action, values, key),
 );
 automations.start();
+const savedReports = new SavedReports(store, auth);
+savedReports.start();
 installLocalTriggers(store);
 // Public REST API keys and outgoing webhooks; webhooks queue with record changes.
 setupPublicApi(store);
@@ -297,6 +300,7 @@ const server = createServer(async (req, res) => {
       403,
     );
     if (await experienceApi(store, d, principal, resource, model, id, req, res, url)) return;
+    if (await savedReports.handle(app, principal, resource, model, id, req, res)) return;
     if (await automationApi(automations, auth, vault, identity, app, resource, model, req, res))
       return;
     if (resource === 'records') {
@@ -476,6 +480,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const)
   process.on(signal, () =>
     server.close(async () => {
       await automations.stop();
+      savedReports.stop();
       webhooks.stop();
       retention.stop();
       await autoBackup.stop();

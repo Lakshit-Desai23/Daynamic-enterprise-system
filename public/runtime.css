@@ -1497,7 +1497,7 @@ tr[data-tint] > td:first-child {
     max-width: none;
   }
 }
-.client-runtime .rt-extra :is(.feature-panel, .client-report) {
+.client-runtime .rt-extra .feature-panel {
   background: var(--rt-surface, #fff);
   border: 1px solid var(--rt-border, #e3e9e5);
   border-radius: calc(var(--client-radius) + 2px);

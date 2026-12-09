@@ -14,6 +14,8 @@ const resetTables = [
   'webhook_deliveries',
   'webhooks',
   'api_keys',
+  'report_runs',
+  'saved_reports',
   'email_outbox',
   'studio_settings',
   'workspace_plans',

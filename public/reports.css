@@ -326,3 +326,153 @@
     overflow: visible;
   }
 }
+.rb-saved {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+.rb-saved label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--rb-muted);
+}
+.rb-saved select {
+  min-width: 220px;
+}
+.rb-saved[hidden],
+.rb-saved [hidden],
+.rb-copies[hidden] {
+  display: none;
+}
+.rb-saved-note {
+  font-size: 12.5px;
+  color: var(--rb-muted);
+  align-self: center;
+}
+.rb-copies {
+  background: var(--rb-surface);
+  border: 1px solid var(--rb-border);
+  border-radius: calc(var(--rb-radius) + 2px);
+  padding: 16px 20px;
+}
+.rb-copies h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.rb-copies header p {
+  margin: 3px 0 10px;
+  font-size: 12.5px;
+  color: var(--rb-muted);
+}
+.rb-copies ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.rb-copies li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 0;
+  border-top: 1px solid var(--rb-border);
+  font-size: 13px;
+}
+.rb-dialog {
+  border: 1px solid var(--rb-border);
+  border-radius: 14px;
+  padding: 0;
+  width: min(480px, 94vw);
+  color: var(--rb-text);
+  background: var(--rb-surface);
+  box-shadow: 0 20px 60px rgb(16 36 28 / 0.25);
+}
+.rb-dialog::backdrop {
+  background: rgb(16 30 24 / 0.35);
+}
+.rb-dialog form {
+  display: grid;
+  gap: 14px;
+  padding: 22px 24px;
+}
+.rb-dialog h2 {
+  margin: 0;
+  font-size: 19px;
+}
+.rb-dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--rb-muted);
+}
+.rb-dialog label[hidden] {
+  display: none;
+}
+.client-report .rb-dialog label.rb-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-weight: 400;
+  color: var(--rb-text);
+}
+.client-report .rb-dialog input:not([type='checkbox']),
+.client-report .rb-dialog select {
+  max-width: none;
+  width: 100%;
+}
+.rb-dialog fieldset {
+  border: 1px solid var(--rb-border);
+  border-radius: var(--rb-radius);
+  padding: 12px 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 12px;
+  margin: 0;
+}
+.rb-dialog legend {
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 0 4px;
+}
+.rb-dialog fieldset > label:first-of-type,
+.rb-dialog fieldset p {
+  grid-column: 1 / -1;
+}
+.rb-dialog fieldset p {
+  margin: 0;
+  font-size: 12px;
+}
+.rb-dialog footer {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.rb-dialog footer span {
+  flex: 1;
+}
+.rb-dialog [role='alert']:empty {
+  display: none;
+}
+.client-report .rb-primary {
+  background: var(--rb-primary);
+  border-color: var(--rb-primary);
+  color: #fff;
+}
+.client-report .rb-primary:hover {
+  background: color-mix(in srgb, var(--rb-primary) 88%, black);
+}
+.client-report input[type='checkbox'] {
+  min-width: 0;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--rb-primary);
+}

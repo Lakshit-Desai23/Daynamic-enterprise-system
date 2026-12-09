@@ -1,4 +1,5 @@
 import { request, esc, readableDate } from './runtime.js';
+import { currentUser, authFetch } from './auth.js';
 import { xlsx } from './xlsx.js';
 
 const measures = [
@@ -81,7 +82,7 @@ export function mountReports(root, definition, base, options = {}) {
     root.innerHTML = '<p class="muted">There are no forms to report on.</p>';
     return;
   }
-  root.innerHTML = `<div class="rb rb-print-area"><form class="rb-controls" aria-label="Report settings">
+  root.innerHTML = `<div class="rb rb-print-area"><div class="rb-saved"><label>Saved report<select data-saved><option value="">New report</option></select></label><button type="button" data-save>Save</button><button type="button" data-save-as hidden>Save as new</button><button type="button" data-schedule>Share &amp; schedule…</button><button type="button" data-delete hidden>Delete</button><span class="rb-saved-note" role="status"></span></div><form class="rb-controls" aria-label="Report settings">
     <label>Form<select name="model">${models.map((m) => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></label>
     <label>Show<select name="measure"></select></label>
     <label>Group by<select name="group"></select></label>
@@ -98,7 +99,7 @@ export function mountReports(root, definition, base, options = {}) {
     <header class="rb-head"><div><h2 class="rb-title"></h2><p class="rb-subtitle"></p></div><div class="rb-actions"><div class="rb-charts" role="group" aria-label="Chart type">${charts.map(([v, n]) => `<button type="button" data-chart="${v}" aria-pressed="false">${n}</button>`).join('')}</div><button type="button" data-download="xlsx">Excel</button><button type="button" data-download="csv">CSV</button><button type="button" data-print>Print / PDF</button></div></header>
     <div class="rb-summary"></div><div class="rb-chart"></div><div class="rb-table"></div>
   </section>
-  <section class="rb-drill" hidden></section></div>`;
+  <section class="rb-drill" hidden></section><section class="rb-copies" hidden></section></div>`;
   const form = root.querySelector('form'),
     el = (s) => root.querySelector(s);
   let chart = '',
@@ -600,6 +601,269 @@ export function mountReports(root, definition, base, options = {}) {
         };
       });
   }
+  // Saved reports: the person's own and the shared ones, with e-mailed copies on a schedule.
+  const role = currentUser?.studioAdmin ? 'admin' : currentUser?.memberships?.[definition.id],
+    isAdmin = role === 'admin' || !!currentUser?.canPreview;
+  let saved = [],
+    current = null;
+  const note = (text, error = false) => {
+    const n = el('.rb-saved-note');
+    n.textContent = text;
+    n.classList.toggle('rb-error', error);
+  };
+  const canEdit = (r) => !!r && (r.owner === currentUser?.id || isAdmin);
+  /** The settings a saved report keeps: only the ones in use. */
+  function settings() {
+    const v = Object.fromEntries(new FormData(form)),
+      g = field(v.group),
+      out = { measure: v.measure || 'count' };
+    if (g) out.group = g.id;
+    if (g && ['date', 'datetime'].includes(g.type)) out.period = v.period;
+    if (v.filterField) {
+      out.filterField = v.filterField;
+      out.filterValue = v.filterValue ?? '';
+    }
+    if (v.dateField) {
+      out.dateField = v.dateField;
+      out.range = v.range || '';
+      if (v.range === 'custom') {
+        out.from = v.from || '';
+        out.to = v.to || '';
+      }
+    }
+    if (v.order) out.order = v.order;
+    return out;
+  }
+  function apply(r) {
+    form.elements.model.value = r.model;
+    fillControls();
+    const set = (name, value) => {
+      if (value !== undefined && form.elements[name]) form.elements[name].value = value;
+    };
+    const st = r.settings;
+    set('measure', st.measure || 'count');
+    set('group', st.group || '');
+    set('filterField', st.filterField || '');
+    set('dateField', st.dateField || '');
+    syncControls();
+    for (const name of ['period', 'filterValue', 'range', 'from', 'to', 'order'])
+      set(name, st[name] || (name === 'period' ? 'month' : ''));
+    syncControls();
+    chart = r.chart;
+  }
+  function showSaved() {
+    const select = el('[data-saved]');
+    select.innerHTML =
+      '<option value="">New report</option>' +
+      saved
+        .filter((r) => models.some((m) => m.id === r.model))
+        .map(
+          (r) =>
+            `<option value="${esc(r.id)}">${esc(r.name)}${r.owner !== currentUser?.id ? ' (shared)' : ''}${r.schedule ? ' ✉' : ''}</option>`,
+        )
+        .join('');
+    select.value = current?.id || '';
+    el('[data-save-as]').hidden = !current;
+    el('[data-delete]').hidden = !canEdit(current);
+    el('[data-save]').textContent = current && canEdit(current) ? 'Save changes' : 'Save';
+  }
+  async function loadSaved() {
+    try {
+      saved = await request(`${base}/saved-reports`);
+      if (current) current = saved.find((r) => r.id === current.id) || null;
+      showSaved();
+    } catch {
+      el('.rb-saved').hidden = true;
+    }
+  }
+  async function showCopies() {
+    const section = el('.rb-copies');
+    if (!current) {
+      section.hidden = true;
+      return;
+    }
+    try {
+      const runs = await request(`${base}/saved-reports/${current.id}/runs`);
+      section.hidden = !runs.length && !current.schedule;
+      section.innerHTML = `<header><h3>Sent copies</h3><p>${current.schedule ? esc(scheduleText(current.schedule)) : 'Not scheduled.'}</p></header>${
+        runs.length
+          ? `<ul>${runs.map((run) => `<li><span>${esc(new Date(run.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }))}</span><button type="button" data-copy="${esc(run.id)}">Excel</button></li>`).join('')}</ul>`
+          : '<p class="muted">No copies yet. The first one goes out at the next scheduled time.</p>'
+      }`;
+      section.querySelectorAll('[data-copy]').forEach(
+        (b) =>
+          (b.onclick = async () => {
+            try {
+              const r = await authFetch(`${base}/report-runs/${b.dataset.copy}`);
+              if (!r.ok) throw new Error((await r.json()).error);
+              const url = URL.createObjectURL(await r.blob()),
+                a = document.createElement('a');
+              a.href = url;
+              a.download = `${current.name} ${b.previousElementSibling.textContent}.xlsx`;
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            } catch (error) {
+              note(error.message, true);
+            }
+          }),
+      );
+    } catch {
+      section.hidden = true;
+    }
+  }
+  const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+    hourText = (h) => `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`,
+    toText = (to) =>
+      to === 'me'
+        ? 'you'
+        : `everyone with the ${definition.roles.find((r) => 'role:' + r.id === to)?.name || 'chosen'} role`;
+  function scheduleText(s) {
+    const when =
+      s.every === 'day'
+        ? 'Every day'
+        : s.every === 'week'
+          ? `Every ${weekdays[s.weekday]}`
+          : `On day ${s.day} of every month`;
+    return `${when} at ${hourText(s.hour)}, e-mailed to ${toText(s.to)} with an Excel copy.`;
+  }
+  async function store(details, asNew) {
+    const payload = {
+      name: details.name,
+      model: model().id,
+      settings: settings(),
+      chart,
+      shared: details.shared,
+      schedule: details.schedule,
+    };
+    const result =
+      current && !asNew && canEdit(current)
+        ? await request(`${base}/saved-reports/${current.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+          })
+        : await request(`${base}/saved-reports`, { method: 'POST', body: JSON.stringify(payload) });
+    current = result;
+    await loadSaved();
+    showCopies();
+    note(`Saved “${result.name}”.`);
+  }
+  function detailsDialog(asNew = false) {
+    const r = asNew ? null : current && canEdit(current) ? current : null,
+      s = r?.schedule,
+      dialog = document.createElement('dialog');
+    dialog.className = 'rb-dialog';
+    dialog.innerHTML = `<form method="dialog"><h2>${r ? 'Report settings' : 'Save report'}</h2>
+      <label>Name<input name="name" required maxlength="80" value="${esc(r?.name || title().main)}"></label>
+      <label class="rb-check check-label"><input type="checkbox" name="shared" ${r?.shared ? 'checked' : ''}> Share with everyone who can see ${esc(model().name)}</label>
+      <fieldset><legend>Send by e-mail</legend>
+        <label>How often<select name="every"><option value="">Never</option><option value="day">Every day</option><option value="week">Every week</option><option value="month">Every month</option></select></label>
+        <label data-when="week">On<select name="weekday">${weekdays.map((w, i) => `<option value="${i}">${w}</option>`).join('')}</select></label>
+        <label data-when="month">On day<select name="day">${Array.from({ length: 28 }, (_, i) => `<option>${i + 1}</option>`).join('')}</select></label>
+        <label data-when="any">At<select name="hour">${Array.from({ length: 24 }, (_, h) => `<option value="${h}">${hourText(h)}</option>`).join('')}</select></label>
+        <label data-when="any">To<select name="to"><option value="me">Only me</option>${
+          isAdmin
+            ? definition.roles
+                .filter((ro) => ro.permissions.some((p) => p.model === model().id && p.read))
+                .map(
+                  (ro) => `<option value="role:${esc(ro.id)}">Everyone: ${esc(ro.name)}</option>`,
+                )
+                .join('')
+            : ''
+        }</select></label>
+        <p class="muted">Each person gets the figures their own access allows, with an Excel copy. Until the app is on a server, e-mails wait in the outbox.</p>
+      </fieldset>
+      <p class="rb-error" role="alert"></p>
+      <footer>${s ? '<button type="button" data-send-now>Send now</button>' : ''}<span></span><button type="button" data-cancel>Cancel</button><button type="submit" class="rb-primary">Save</button></footer></form>`;
+    root.append(dialog);
+    const f = dialog.querySelector('form');
+    f.elements.every.value = s?.every || '';
+    f.elements.weekday.value = String(s?.weekday ?? 1);
+    f.elements.day.value = String(s?.day ?? 1);
+    f.elements.hour.value = String(s?.hour ?? 9);
+    f.elements.to.value = s?.to || 'me';
+    const sync = () =>
+      dialog.querySelectorAll('[data-when]').forEach((n) => {
+        const when = n.dataset.when,
+          every = f.elements.every.value;
+        n.hidden = !every || (when !== 'any' && when !== every);
+      });
+    f.elements.every.onchange = sync;
+    sync();
+    dialog.querySelector('[data-cancel]').onclick = () => dialog.close();
+    dialog.querySelector('[data-send-now]')?.addEventListener('click', async () => {
+      try {
+        const result = await request(`${base}/saved-reports/${r.id}/send`, { method: 'POST' });
+        dialog.close();
+        note(`Sent to ${result.sent} ${result.sent === 1 ? 'person' : 'people'}.`);
+        showCopies();
+      } catch (error) {
+        dialog.querySelector('[role="alert"]').textContent = error.message;
+      }
+    });
+    dialog.onclose = () => dialog.remove();
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const every = f.elements.every.value;
+      try {
+        await store(
+          {
+            name: f.elements.name.value.trim(),
+            shared: f.elements.shared.checked,
+            schedule: every
+              ? {
+                  every,
+                  hour: Number(f.elements.hour.value),
+                  ...(every === 'week' ? { weekday: Number(f.elements.weekday.value) } : {}),
+                  ...(every === 'month' ? { day: Number(f.elements.day.value) } : {}),
+                  to: f.elements.to.value,
+                }
+              : null,
+          },
+          asNew,
+        );
+        dialog.close();
+      } catch (error) {
+        dialog.querySelector('[role="alert"]').textContent = error.message;
+      }
+    };
+    dialog.showModal();
+  }
+  el('[data-saved]').onchange = (e) => {
+    current = saved.find((r) => r.id === e.target.value) || null;
+    note('');
+    if (current) apply(current);
+    showSaved();
+    showCopies();
+    run();
+  };
+  el('[data-save]').onclick = async () => {
+    if (current && canEdit(current))
+      try {
+        await store(
+          { name: current.name, shared: current.shared, schedule: current.schedule },
+          false,
+        );
+      } catch (error) {
+        note(error.message, true);
+      }
+    else detailsDialog();
+  };
+  el('[data-save-as]').onclick = () => detailsDialog(true);
+  el('[data-schedule]').onclick = () => detailsDialog();
+  el('[data-delete]').onclick = async () => {
+    if (!current || !confirm(`Delete the saved report “${current.name}”? Its sent copies go too.`))
+      return;
+    try {
+      await request(`${base}/saved-reports/${current.id}`, { method: 'DELETE' });
+      note(`Deleted “${current.name}”.`);
+      current = null;
+      await loadSaved();
+      showCopies();
+    } catch (error) {
+      note(error.message, true);
+    }
+  };
   fillControls();
   run();
+  loadSaved();
 }
