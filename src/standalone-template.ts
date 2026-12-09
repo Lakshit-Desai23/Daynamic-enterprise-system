@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { Store } from './src/store.ts';
 import { Auth } from './src/auth.ts';
 import { membersApi } from './src/members-api.ts';
-import { queryRecords, report, exportCsv, importCsv } from './src/data-tools.ts';
+import { queryRecords, report, reportRecords, exportCsv, importCsv } from './src/data-tools.ts';
 import { body, json, localRequest, headers, asset, failure } from './src/http.ts';
 import { assert } from './src/errors.ts';
 import { acquireRuntimeLock } from './src/runtime-lock.ts';
@@ -67,7 +67,16 @@ const server = createServer(async (req, res) => {
     if (tools) {
       const [, kind, model] = tools;
       if (kind === 'reports' && req.method === 'GET')
-        return json(res, report(store, app, model, principal, url.searchParams));
+        return json(
+          res,
+          (url.searchParams.has('drill') ? reportRecords : report)(
+            store,
+            app,
+            model,
+            principal,
+            url.searchParams,
+          ),
+        );
       if (kind === 'csv' && req.method === 'GET') {
         res.writeHead(200, {
           'Content-Type': 'text/csv; charset=utf-8',

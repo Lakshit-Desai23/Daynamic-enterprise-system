@@ -1,37 +1,19 @@
 import type { Store } from './store.ts';
 import type { Principal } from './auth.ts';
 import { assert } from './errors.ts';
-export function queryRecords(
+/** The WHERE clause for a person's records: their row scope, search, one field value and a date range. */
+function recordFilters(
   store: Store,
   app: string,
+  d: ReturnType<Store['definition']>,
+  m: ReturnType<Store['model']>,
   model: string,
   actor: string | Principal,
   params: URLSearchParams,
+  hidden: Set<string>,
 ) {
-  const d = store.definition(app),
-    m = store.model(d, model);
-  store.authorize(d, model, actor, 'read');
-  const page = Number(params.get('page') || 1),
-    size = Number(params.get('size') || 50),
-    search = params.get('search') || '',
-    sort = params.get('sort') || '',
-    direction = params.get('direction') || 'asc';
-  assert(
-    Number.isInteger(page) &&
-      page > 0 &&
-      page <= 1000000 &&
-      Number.isInteger(size) &&
-      size >= 1 &&
-      size <= 200 &&
-      search.length <= 200,
-    'Invalid pagination or search.',
-  );
-  const { hidden } = store.fieldRules(d, model, actor);
-  assert(
-    !sort || (m.fields.some((f) => f.id === sort) && !hidden.has(sort)),
-    'Unknown sort field.',
-  );
-  assert(['asc', 'desc'].includes(direction), 'Invalid sort order.');
+  const search = params.get('search') || '';
+  assert(search.length <= 200, 'Invalid pagination or search.');
   const scope = store.scopeSql(d, model, actor);
   let where = 'app=? AND model=?' + scope.sql;
   const values: any[] = [app, model, ...scope.args];
@@ -69,6 +51,40 @@ export function queryRecords(
     where += ' AND json_extract(payload,?)>=? AND json_extract(payload,?)<?';
     values.push(`$.${rangeField}`, from, `$.${rangeField}`, to);
   }
+  return { where, values };
+}
+export function queryRecords(
+  store: Store,
+  app: string,
+  model: string,
+  actor: string | Principal,
+  params: URLSearchParams,
+) {
+  const d = store.definition(app),
+    m = store.model(d, model);
+  store.authorize(d, model, actor, 'read');
+  const page = Number(params.get('page') || 1),
+    size = Number(params.get('size') || 50),
+    search = params.get('search') || '',
+    sort = params.get('sort') || '',
+    direction = params.get('direction') || 'asc';
+  assert(
+    Number.isInteger(page) &&
+      page > 0 &&
+      page <= 1000000 &&
+      Number.isInteger(size) &&
+      size >= 1 &&
+      size <= 200 &&
+      search.length <= 200,
+    'Invalid pagination or search.',
+  );
+  const { hidden } = store.fieldRules(d, model, actor);
+  assert(
+    !sort || (m.fields.some((f) => f.id === sort) && !hidden.has(sort)),
+    'Unknown sort field.',
+  );
+  assert(['asc', 'desc'].includes(direction), 'Invalid sort order.');
+  const { where, values } = recordFilters(store, app, d, m, model, actor, params, hidden);
   const total = Number(
     store
       .tenant(app)
@@ -109,7 +125,23 @@ export function queryRecords(
     ...(totals ? { totals } : {}),
   };
 }
-export function report(
+const periods = ['day', 'week', 'month', 'quarter', 'year'] as const;
+/** The label of a report group, as SQL over g, the grouping field's value. */
+function groupLabel(period: string) {
+  if (period === 'day') return "COALESCE(substr(g,1,10),'(empty)')";
+  if (period === 'month') return "COALESCE(substr(g,1,7),'(empty)')";
+  if (period === 'year') return "COALESCE(substr(g,1,4),'(empty)')";
+  if (period === 'quarter')
+    return "COALESCE(substr(g,1,4)||'-Q'||((CAST(substr(g,6,2) AS INTEGER)+2)/3),'(empty)')";
+  if (period === 'week') return "COALESCE(strftime('%Y-W%W',substr(g,1,10)),'(empty)')";
+  return "COALESCE(CAST(g AS TEXT),'(empty)')";
+}
+/**
+ * A grouped report over the records a person may see: a count, sum, average, minimum or maximum,
+ * grouped by a field (dates by day, week, month, quarter or year), with the same filters as a
+ * list. With drill, the records of one group instead.
+ */
+function reportQuery(
   store: Store,
   app: string,
   model: string,
@@ -119,40 +151,85 @@ export function report(
   const d = store.definition(app),
     m = store.model(d, model);
   store.authorize(d, model, actor, 'read');
-  const scope = store.scopeSql(d, model, actor);
   const metric = params.get('metric') || 'count',
     field = params.get('field') || '',
-    group = params.get('group') || '';
+    group = params.get('group') || '',
+    period = params.get('period') || '',
+    order = params.get('order') || '',
+    drill = params.get('drill');
   assert(['count', 'sum', 'avg', 'min', 'max'].includes(metric), 'Unknown report metric.');
   const { hidden } = store.fieldRules(d, model, actor);
-  assert(
-    !group || (m.fields.some((f) => f.id === group) && !hidden.has(group)),
-    'Unknown grouping field.',
-  );
+  const groupField = m.fields.find((f) => f.id === group);
+  assert(!group || (groupField && !hidden.has(group)), 'Unknown grouping field.');
   assert(metric === 'count' || !hidden.has(field), 'Choose a numeric metric field.');
   assert(
     metric === 'count' ||
       m.fields.some((f) => f.id === field && ['number', 'currency'].includes(f.type)),
     'Choose a numeric metric field.',
   );
-  const groupExpr = group
-      ? "COALESCE(CAST(json_extract(payload,?) AS TEXT),'(empty)')"
-      : "'All records'",
-    metricExpr =
-      metric === 'count' ? 'COUNT(*)' : `${metric.toUpperCase()}(json_extract(payload,?))`;
-  const args = [
-    ...(group ? [`$.${group}`] : []),
-    ...(metric === 'count' ? [] : [`$.${field}`]),
-    app,
-    model,
-    ...scope.args,
-  ];
+  assert(
+    !period ||
+      ((periods as readonly string[]).includes(period) &&
+        !!groupField &&
+        ['date', 'datetime'].includes(groupField.type)),
+    'A period needs a date field to group by.',
+  );
+  assert(['', 'records', 'value', 'label'].includes(order), 'Unknown report order.');
+  assert(drill === null || drill.length <= 200, 'Unknown report group.');
+  const { where, values } = recordFilters(store, app, d, m, model, actor, params, hidden);
+  const label = group ? groupLabel(period) : "'All records'",
+    source = `SELECT records.*,${group ? 'json_extract(payload,?)' : 'NULL'} AS g,${metric === 'count' ? 'NULL' : 'json_extract(payload,?)'} AS v FROM records WHERE ${where}`,
+    args = [
+      ...(group ? [`$.${group}`] : []),
+      ...(metric === 'count' ? [] : [`$.${field}`]),
+      ...values,
+    ];
+  return { store, d, label, source, args, metric, period, order, drill };
+}
+/** The grouped figures of a report: label, value and number of records per group, up to 100. */
+export function report(
+  store: Store,
+  app: string,
+  model: string,
+  actor: string | Principal,
+  params: URLSearchParams,
+) {
+  const q = reportQuery(store, app, model, actor, params);
+  const sorted =
+    q.order === 'label' || (!q.order && q.period)
+      ? 'label'
+      : q.order === 'value'
+        ? 'value DESC,label'
+        : 'records DESC,label';
+  const metricExpr = q.metric === 'count' ? 'COUNT(*)' : `${q.metric.toUpperCase()}(v)`;
   return store
     .tenant(app)
     .prepare(
-      `SELECT ${groupExpr} AS label,${metricExpr} AS value,COUNT(*) AS records FROM records WHERE app=? AND model=?${scope.sql} GROUP BY label ORDER BY records DESC,label LIMIT 100`,
+      `SELECT ${q.label} AS label,${metricExpr} AS value,COUNT(*) AS records FROM (${q.source}) GROUP BY label ORDER BY ${sorted} LIMIT 100`,
     )
-    .all(...args);
+    .all(...q.args);
+}
+/** The records behind one group of a report (drill-down), newest first, up to 200. */
+export function reportRecords(
+  store: Store,
+  app: string,
+  model: string,
+  actor: string | Principal,
+  params: URLSearchParams,
+) {
+  const q = reportQuery(store, app, model, actor, params);
+  assert(q.drill !== null, 'Choose a report group.');
+  const rows = store
+    .tenant(app)
+    .prepare(`SELECT * FROM (${q.source}) WHERE ${q.label}=? ORDER BY created DESC,id LIMIT 201`)
+    .all(...q.args, q.drill);
+  return {
+    rows: rows.slice(0, 200).map((r: any) => {
+      const { g: _g, v: _v, ...record } = r;
+      return store.redact(q.d, model, actor, store.decode(record));
+    }),
+    more: rows.length > 200,
+  };
 }
 export function parseCsv(source: string): string[][] {
   assert(typeof source === 'string' && source.length <= 900000, 'CSV is too large.');

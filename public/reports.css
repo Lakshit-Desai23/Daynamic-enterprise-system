@@ -1,83 +1,328 @@
+/* Report builder. Colours follow the app's theme inside a client app, and plain greens elsewhere. */
 .client-report {
-  margin: 24px;
-  background: white;
-  border: 1px solid #dfe8d7;
-  border-radius: 10px;
-  padding: 24px;
+  --rb-primary: var(--client-primary, #176b52);
+  --rb-text: var(--rt-text, #23362e);
+  --rb-muted: var(--rt-muted, #6f8176);
+  --rb-border: var(--rt-border, #e1e8e3);
+  --rb-surface: var(--rt-surface, #fff);
+  --rb-soft: var(--rt-soft, #f5f8f6);
+  --rb-radius: var(--client-radius, 10px);
   font:
     13px 'Segoe UI',
     system-ui,
     sans-serif;
-  color: #647f53;
+  color: var(--rb-text);
+}
+.client-runtime .client-report {
+  font: inherit;
 }
 .client-report * {
   box-sizing: border-box;
 }
-.client-report .report-controls {
-  display: flex;
-  gap: 15px;
-  align-items: flex-end;
-  flex-wrap: wrap;
+.client-report .muted {
+  color: var(--rb-muted);
 }
-.client-report label {
+.rb {
+  display: grid;
+  gap: 16px;
+}
+.rb-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  padding: 14px 16px;
+  background: var(--rb-surface);
+  border: 1px solid var(--rb-border);
+  border-radius: calc(var(--rb-radius) + 2px);
+}
+.rb-controls label {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  font-size: 11px;
-  color: #81976e;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--rb-muted);
 }
-.client-report select {
+.rb-controls label[hidden] {
+  display: none;
+}
+.client-report select,
+.client-report input {
   font: inherit;
-  background: white;
-  color: #688452;
-  border: 1px solid #dce6d1;
-  padding: 10px;
-  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--rb-text);
+  background: var(--rb-surface);
+  border: 1px solid var(--rb-border);
+  border-radius: var(--rb-radius);
+  padding: 7px 9px;
+  min-width: 140px;
+  max-width: 240px;
 }
 .client-report button {
   font: inherit;
-  border: 0;
-  border-radius: 6px;
-  background: #176b52;
-  color: white;
-  padding: 11px 17px;
+  font-size: 12.5px;
+  color: var(--rb-text);
+  background: var(--rb-surface);
+  border: 1px solid var(--rb-border);
+  border-radius: var(--rb-radius);
+  padding: 6px 11px;
   cursor: pointer;
 }
-.client-report .report-result {
-  margin-top: 25px;
+.client-report button:hover {
+  background: var(--rb-soft);
+  filter: none;
 }
-.client-report .report-bars > div {
-  display: grid;
-  grid-template-columns: 160px 1fr 100px 80px;
+.rb-result,
+.rb-drill {
+  background: var(--rb-surface);
+  border: 1px solid var(--rb-border);
+  border-radius: calc(var(--rb-radius) + 2px);
+  padding: 18px 20px;
+  min-width: 0;
+}
+.rb-drill[hidden] {
+  display: none;
+}
+.rb-head,
+.rb-drill > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.rb-title,
+.rb-drill h3 {
+  margin: 0;
+  font-size: 17px;
+  color: var(--rb-text);
+}
+.rb-subtitle,
+.rb-drill header p {
+  margin: 3px 0 0;
+  color: var(--rb-muted);
+  font-size: 12.5px;
+}
+.rb-actions,
+.rb-drill header > div:last-child {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 15px;
-  padding: 16px 0;
-  border-bottom: 1px solid #edf2e7;
+}
+.rb-charts {
+  display: inline-flex;
+  margin-right: 6px;
+}
+.client-report .rb-charts button {
+  border-radius: 0;
+  margin-left: -1px;
+}
+.client-report .rb-charts button:first-child {
+  border-radius: var(--rb-radius) 0 0 var(--rb-radius);
+}
+.client-report .rb-charts button:last-child {
+  border-radius: 0 var(--rb-radius) var(--rb-radius) 0;
+}
+.client-report .rb-charts button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--rb-primary) 12%, var(--rb-surface));
+  color: var(--rb-primary);
+  border-color: color-mix(in srgb, var(--rb-primary) 40%, var(--rb-border));
+  font-weight: 600;
+  position: relative;
+}
+.rb-summary {
+  display: flex;
+  gap: 28px;
+  flex-wrap: wrap;
+  margin: 16px 0 6px;
+}
+.rb-summary span {
+  display: block;
   font-size: 12px;
+  color: var(--rb-muted);
 }
-.client-report .report-bars i {
-  height: 18px;
-  border-radius: 4px;
-  background: #bcd6a9;
+.rb-summary strong {
+  font-size: 22px;
+  font-weight: 650;
 }
-.client-report .report-bars small {
-  font-size: 10px;
-  color: #9bad88;
+.rb-chart {
+  margin: 10px 0;
 }
-.client-report .muted {
+.rb-svg {
+  width: 100%;
+  height: auto;
+  max-height: 520px;
+  display: block;
+}
+.rb-svg text,
+.rb-donut text {
+  font-family: inherit;
+}
+.rb-label {
+  font-size: 12px;
+  fill: var(--rb-text);
+}
+.rb-value,
+.rb-axis {
   font-size: 11px;
-  color: #91a67e;
-  line-height: 1.8;
+  fill: var(--rb-muted);
 }
-@media (max-width: 700px) {
-  .client-report {
-    margin: 15px;
-    padding: 18px;
+.rb-grid {
+  stroke: var(--rb-border);
+  stroke-width: 1;
+}
+.rb-bar {
+  fill: var(--rb-primary);
+}
+.rb-line {
+  fill: none;
+  stroke: var(--rb-primary);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.rb-point {
+  fill: var(--rb-surface);
+  stroke: var(--rb-primary);
+  stroke-width: 2.5;
+}
+.rb-hit {
+  fill: transparent;
+}
+.client-report [data-group] {
+  cursor: pointer;
+  outline: none;
+}
+.client-report g[data-group]:is(:hover, :focus-visible) .rb-hit {
+  fill: color-mix(in srgb, var(--rb-primary) 7%, transparent);
+}
+.client-report g[data-group]:is(:hover, :focus-visible) .rb-bar {
+  fill: color-mix(in srgb, var(--rb-primary) 80%, black);
+}
+.client-report path[data-group]:is(:hover, :focus-visible) {
+  opacity: 0.8;
+}
+.rb-donut {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  flex-wrap: wrap;
+}
+.rb-donut svg {
+  width: 280px;
+  max-width: 100%;
+  height: auto;
+}
+.rb-donut-total {
+  font-size: 22px;
+  font-weight: 650;
+  fill: var(--rb-text);
+}
+.rb-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  min-width: 200px;
+}
+.rb-legend li {
+  display: grid;
+  grid-template-columns: 12px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+}
+.rb-legend i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+.rb-legend b {
+  font-weight: 600;
+  color: var(--rb-muted);
+}
+.rb-table,
+.rb-drill-table {
+  overflow: auto;
+  margin-top: 8px;
+}
+.rb-table table,
+.rb-drill-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.rb-table th,
+.rb-drill-table th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--rb-muted);
+  background: var(--rb-soft);
+  padding: 9px 12px;
+  white-space: nowrap;
+}
+.rb-table td,
+.rb-drill-table td {
+  padding: 9px 12px;
+  border-top: 1px solid var(--rb-border);
+}
+.client-report .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.rb-table tbody tr:is(:hover, :focus-visible),
+.rb-drill-table tbody tr[tabindex]:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--rb-primary) 6%, var(--rb-surface));
+}
+.rb-drill-table tbody tr[tabindex] {
+  cursor: pointer;
+}
+.rb-drill-table {
+  max-height: 460px;
+}
+.rb-error {
+  color: #b3362b;
+}
+.rb-empty {
+  padding: 40px 0;
+  text-align: center;
+}
+/* Print / PDF: only the report and the open records. */
+@media print {
+  body.rb-printing * {
+    visibility: hidden;
   }
-  .client-report .report-bars > div {
-    grid-template-columns: 90px 1fr 70px;
+  body.rb-printing .rb-print-area,
+  body.rb-printing .rb-print-area * {
+    visibility: visible;
   }
-  .client-report .report-bars small {
+  body.rb-printing .rb-controls {
     display: none;
+  }
+  body.rb-printing .rb-print-area {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
+  body.rb-printing :is(.rb-result, .rb-drill) {
+    border: 0;
+    padding: 0 0 16px;
+  }
+  body.rb-printing .rb-actions,
+  body.rb-printing .rb-drill header > div:last-child {
+    display: none;
+  }
+  body.rb-printing .rb-hit {
+    fill: transparent !important;
+  }
+  body.rb-printing .rb-drill-table {
+    max-height: none;
+    overflow: visible;
   }
 }

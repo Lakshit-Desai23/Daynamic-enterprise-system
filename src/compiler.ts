@@ -132,6 +132,7 @@ export async function compile(input: Definition, selected: string[]) {
     'public/auth.css',
     'public/members.js',
     'public/reports.js',
+    'public/xlsx.js',
     'public/reports.css',
   ])
     files[path] = await readFile(new URL(path, root), 'utf8');
@@ -262,7 +263,7 @@ export async function compile(input: Definition, selected: string[]) {
         ]
       : []),
     'const visibleModels=definition.models.filter(m=>definition.roles.find(r=>r.id===role)?.permissions.some(p=>p.model===m.id&&p.read));',
-    "if(visibleModels.length)extras.push({id:'reports',name:'Reports',icon:'chart',mount:(el)=>{el.innerHTML='<div class=\"rt-title\"><div><h1>Reports</h1><p>Count, total or average your records and group them by any field.</p></div></div><section></section>';mountReports(el.lastChild,{...definition,models:visibleModels},'/api');}});",
+    "if(visibleModels.length)extras.push({id:'reports',name:'Reports',icon:'chart',mount:(el,shell)=>{el.innerHTML='<div class=\"rt-title\"><div><h1>Reports</h1><p>Group, chart and download your records. Click any bar or row to see the records behind it.</p></div></div><section></section>';mountReports(el.lastChild,{...definition,models:visibleModels},'/api',shell);}});",
     "if(admin)extras.push({id:'team',name:'Team',icon:'people',mount:(el)=>mountMembers(el,'/api',definition.roles)});",
     ...(hasAutomations
       ? [

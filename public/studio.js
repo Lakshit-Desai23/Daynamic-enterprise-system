@@ -1480,12 +1480,32 @@ async function mountPortal() {
     dispose?.();
     localStorage.setItem('forma.portal', id);
     const definition = await request(`/api/apps/${id}/definition`),
-      base = `/api/apps/${id}`;
+      base = `/api/apps/${id}`,
+      role = currentUser.memberships[id],
+      readable = definition.models.filter((m) =>
+        definition.roles
+          .find((r) => r.id === role)
+          ?.permissions.some((p) => p.model === m.id && p.read),
+      );
     dispose = mountRuntime(target, definition, base, {
       standalone: true,
       account: true,
       extras: [
         { id: 'inbox', name: 'Notifications', icon: 'bell', mount: (el) => mountInbox(el, base) },
+        ...(readable.length
+          ? [
+              {
+                id: 'reports',
+                name: 'Reports',
+                icon: 'chart',
+                mount: (el, shell) => {
+                  el.innerHTML =
+                    '<div class="rt-title"><div><h1>Reports</h1><p>Group, chart and download your records. Click any bar or row to see the records behind it.</p></div></div><section></section>';
+                  mountReports(el.lastChild, { ...definition, models: readable }, base, shell);
+                },
+              },
+            ]
+          : []),
       ],
       workspaces: {
         apps: apps.map((a) => ({ id: a.id, name: a.name })),

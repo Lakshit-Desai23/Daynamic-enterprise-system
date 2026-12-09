@@ -512,7 +512,7 @@ export function mountRuntime(root, definition, base, options = {}) {
     if (extra) {
       content.innerHTML = '<div class="rt-extra"></div>';
       try {
-        await extra.mount(content.firstChild);
+        await extra.mount(content.firstChild, { openRecord });
       } catch (e) {
         if (token === generation) notice(e.message, true);
       }

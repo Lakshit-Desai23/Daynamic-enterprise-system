@@ -24,7 +24,7 @@ import {
   saveRelease,
   releases,
 } from './lifecycle.ts';
-import { queryRecords, report, exportCsv, importCsv } from './data-tools.ts';
+import { queryRecords, report, reportRecords, exportCsv, importCsv } from './data-tools.ts';
 import { AutomationEngine } from './automation-engine.ts';
 import { ConnectorVault } from './connectors.ts';
 import { automationApi } from './automation-api.ts';
@@ -335,7 +335,16 @@ const server = createServer(async (req, res) => {
       assert(false, 'Method not allowed.', 405);
     }
     if (resource === 'reports' && req.method === 'GET' && model)
-      return json(res, report(store, app, model, principal, url.searchParams));
+      return json(
+        res,
+        (url.searchParams.has('drill') ? reportRecords : report)(
+          store,
+          app,
+          model,
+          principal,
+          url.searchParams,
+        ),
+      );
     if (resource === 'csv' && model) {
       if (req.method === 'GET') {
         const csv = exportCsv(store, app, model, principal);
