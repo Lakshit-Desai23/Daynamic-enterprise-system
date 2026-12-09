@@ -250,6 +250,9 @@ export async function compile(input: Definition, selected: string[]) {
     ...(hasAutomations
       ? [`import { ${automationImports.join(',')} } from './automation-runtime.js';`]
       : []),
+    "if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});",
+    // Without a connection the app shows a plain offline screen that retries by itself.
+    'async function start(){',
     `await ensureAuthenticated(${branding});`,
     "const definition=await request('/api/definition');",
     "const role=currentUser.memberships[definition.id],admin=role==='admin',extras=[];",
@@ -278,6 +281,8 @@ export async function compile(input: Definition, selected: string[]) {
       : []),
     "document.body.classList.add('rt-standalone-body');",
     "mountRuntime(document.querySelector('#runtime'),definition,'/api',{extras,account:true,standalone:true});",
+    '}',
+    'start().catch((error)=>{if(navigator.onLine&&!(error instanceof TypeError))throw error;const root=document.querySelector(\'#runtime\');root.innerHTML=\'<div class="rt-offline"><img src="/icon.svg" alt="" width="64" height="64"><h1>You are offline</h1><p>This app needs a connection to the office server to show your records. It will open again as soon as the connection returns.</p><button type="button">Try again</button></div>\';root.querySelector(\'button\').onclick=()=>location.reload();window.addEventListener(\'online\',()=>location.reload());});',
     '',
   ].join('\n');
   files['package.json'] = JSON.stringify(
@@ -299,6 +304,88 @@ export async function compile(input: Definition, selected: string[]) {
     `\n## Business module behavior\n\n${p.definition.businessPacks?.length ? 'Included packs: ' + p.definition.businessPacks.map((p) => p.id + ' (' + p.modules.join(', ') + ')').join('; ') + '.' : 'Custom application definition.'} Related-record sums/counts recalculate transactionally and pull their source models into the build. Configured cross-field rules, combined unique keys, record locks and parent-state locks are enforced on the server. Workflow transitions are the only supported way to move controlled states.\n\nPayroll uses configured amounts, leave balances are maintained by HR, and receipt/dispatch documents require separate stock movements. Invoice tax is a configured rate; recorded payments do not transfer money. These modules do not provide statutory payroll, tax filing, double-entry accounting, document upload or employee/supplier self-service portals.\n`;
   files['README.md'] +=
     `\n## Updating this app\n\nStop the old server. Keep the data/ directory and its connector-vault.key, if present. Copy the new source bundle over the old source without deleting data/. Run \`npm run migrate\` to preview schema changes, then \`npm run migrate -- --apply\` to back up and apply the same reviewed plan. Required-field defaults can be supplied with \`--defaults path/to/plan.json\`; destructive changes require \`--allow-removal\` in both commands. Field-type or relationship-target changes still require a dedicated conversion migration. A runtime lock prevents concurrent server/migration use. The local schema revision advances when applying; build-manifest.json retains the exported source revision.\n\n## Automations and connectors\n\nThis build includes ${p.definition.automations?.length || 0} enabled automations. Interval schedules run while the server is running and coalesce missed intervals. Jobs preserve ordered progress, local action checkpoints and uncertain external outcomes. Test-mode WhatsApp sends do not contact Meta. Live sending requires per-installation credentials, explicit activation and recipient consent. Tokens are encrypted with data/connector-vault.key and are never included in the export. Back up that key separately with restricted access; a database-only backup cannot replace it. Provider acceptance is not proof of final delivery.\n`;
+  // Installable app (PWA): a manifest, an icon and a service worker that keeps the app's own
+  // files for quick starts and offline opening. Records and sign-in always come from the server.
+  const theme = p.definition.theme,
+    letter = (p.definition.name.trim().slice(0, 1).toUpperCase() || 'A').replace(
+      /[&<>"']/g,
+      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
+    );
+  files['public/icon.svg'] =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="${theme.primary}"/>${
+      isLogo(theme.logo)
+        ? `<image href="${theme.logo}" x="96" y="96" width="320" height="320" preserveAspectRatio="xMidYMid meet"/>`
+        : `<text x="256" y="256" dy=".35em" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="280" font-weight="700" fill="#fff">${letter}</text>`
+    }</svg>`;
+  files['public/manifest.webmanifest'] = JSON.stringify(
+    {
+      name: p.definition.name,
+      short_name:
+        p.definition.name.length > 12 ? p.definition.name.slice(0, 12).trim() : p.definition.name,
+      description: theme.tagline || `${p.definition.name} business workspace`,
+      start_url: '/',
+      scope: '/',
+      display: 'standalone',
+      background_color: theme.mode === 'dark' ? '#101614' : '#f7f9f8',
+      theme_color: theme.primary,
+      icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
+    },
+    null,
+    2,
+  );
+  files['public/index.html'] = files['public/index.html'].replace(
+    '</head>',
+    `<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="${theme.primary}"><link rel="apple-touch-icon" href="/icon.svg"></head>`,
+  );
+  if (!isLogo(theme.logo))
+    files['public/index.html'] = files['public/index.html'].replace(
+      '<link rel="manifest"',
+      '<link rel="icon" href="/icon.svg"><link rel="manifest"',
+    );
+  const shellFiles = [
+      '/',
+      ...Object.keys(files)
+        .filter((f) => f.startsWith('public/') && f !== 'public/index.html')
+        .map((f) => f.slice('public'.length)),
+    ],
+    shellVersion = createHash('sha256')
+      .update(
+        Object.entries(files)
+          .filter(([f]) => f.startsWith('public/'))
+          .map(([f, c]) => f + c)
+          .join('\n'),
+      )
+      .digest('hex')
+      .slice(0, 16);
+  files['public/sw.js'] =
+    `// Keeps this app's own files for quick and offline starts. API calls are never cached.
+const CACHE = 'app-${shellVersion}';
+const SHELL = ${JSON.stringify(shellFiles)};
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
+  );
+});
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;
+  // Network first, so a new version shows at once; the saved copy when offline.
+  event.respondWith(
+    fetch(event.request)
+      .then((response) => {
+        if (response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+        }
+        return response;
+      })
+      .catch(() => caches.match(event.request).then((hit) => hit || (event.request.mode === 'navigate' ? caches.match('/') : Response.error()))),
+  );
+});
+`;
   const hashes = Object.fromEntries(
     Object.entries(files).map(([name, content]) => [
       name,

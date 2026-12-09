@@ -175,7 +175,25 @@ export function mountRuntime(root, definition, base, options = {}) {
     extras = options.extras || [],
     extraOf = (page) => extras.find((x) => '@x:' + x.id === page);
   let unread = 0,
-    closeAccountMenu;
+    closeAccountMenu,
+    installPrompt;
+  /** "Install app" in the account menu, once the browser says the app can be installed. */
+  const addInstallButton = () => {
+    const controls = root.querySelector('.rt-account-menu .session-controls');
+    if (!installPrompt || !controls || controls.querySelector('[data-install]')) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.install = '';
+    button.textContent = 'Install app on this device';
+    button.onclick = async () => {
+      installPrompt.prompt();
+      await installPrompt.userChoice.catch(() => null);
+      installPrompt = null;
+      button.remove();
+    };
+    controls.prepend(button);
+    controls.prepend(controls.querySelector('span') || '');
+  };
   // The home screen from the menu settings, when this role can open it; else the first page.
   const goHome = () => {
     const [kind, id] = (d.menu?.home || '').split(':');
@@ -327,6 +345,7 @@ export function mountRuntime(root, definition, base, options = {}) {
     if (account) {
       const menu = root.querySelector('.rt-account-menu');
       sessionControls(menu);
+      addInstallButton();
       const toggle = (open) => {
         menu.hidden = !open;
         account.setAttribute('aria-expanded', String(open));
@@ -1366,10 +1385,35 @@ export function mountRuntime(root, definition, base, options = {}) {
   }
   const onDocumentClick = (e) => closeAccountMenu?.(e);
   document.addEventListener('click', onDocumentClick);
+  // An installed or full-window app says when the connection is lost, and offers installing.
+  const onConnection = () => {
+    if (!navigator.onLine)
+      notice(
+        'You are offline. You can look around, but changes cannot be saved until the connection returns.',
+        true,
+      );
+    else if (root.querySelector('.rt-notice')?.textContent.startsWith('You are offline')) {
+      root.querySelector('.rt-notice').hidden = true;
+      load();
+    }
+  };
+  const onInstallable = (e) => {
+    e.preventDefault();
+    installPrompt = e;
+    addInstallButton();
+  };
+  if (options.standalone) {
+    window.addEventListener('online', onConnection);
+    window.addEventListener('offline', onConnection);
+    window.addEventListener('beforeinstallprompt', onInstallable);
+  }
   shell();
   load();
   return () => {
     document.removeEventListener('click', onDocumentClick);
+    window.removeEventListener('online', onConnection);
+    window.removeEventListener('offline', onConnection);
+    window.removeEventListener('beforeinstallprompt', onInstallable);
     generation++;
     toolsCleanup?.();
     clearTimeout(searchTimer);

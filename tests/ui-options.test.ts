@@ -211,4 +211,16 @@ test('menu order, icons, hidden forms and the home screen', async () => {
   assert.match(built.files['public/client.js'], /\{extras,account:true,standalone:true\}/);
   assert.match(built.files['public/client.js'], /id:'team',name:'Team'/);
   assert.ok(!built.files['public/client.js'].includes('document.body.append'));
+  // Installable: manifest, icon and a service worker that never caches API calls.
+  const manifest = JSON.parse(built.files['public/manifest.webmanifest']);
+  assert.equal(manifest.display, 'standalone');
+  assert.equal(manifest.theme_color, d.theme.primary);
+  assert.match(built.files['public/icon.svg'], /<image href="data:image\/png;base64,/);
+  assert.match(
+    built.files['public/index.html'],
+    /<link rel="manifest" href="\/manifest.webmanifest">/,
+  );
+  assert.match(built.files['public/sw.js'], /startsWith\('\/api\/'\)\) return;/);
+  assert.match(built.files['public/sw.js'], /"\/client.js"/);
+  assert.match(built.files['public/client.js'], /serviceWorker\.register\('\/sw\.js'\)/);
 });
