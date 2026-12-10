@@ -1894,3 +1894,125 @@ body.rt-standalone-body > .session-controls {
   min-width: 110px;
   overflow-wrap: break-word;
 }
+
+/*
+ * Dropdowns everywhere (studio and exported apps): one look for the closed control and, where the
+ * browser supports a styleable list (Chrome and Edge), a rounded menu with a tick on the choice.
+ * Other browsers keep their own list with the same closed control.
+ */
+select:not([multiple]) {
+  cursor: pointer;
+  border-color: var(--rt-border, var(--line, #d5dfd9));
+  background-color: var(--rt-surface, #fff);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+select:not([multiple]):hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--client-primary, var(--green, #1d6b4c)) 45%, #d5dfd9);
+}
+select:not([multiple]):focus-visible {
+  outline: none;
+  border-color: var(--client-primary, var(--green, #1d6b4c));
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--client-primary, var(--green, #1d6b4c)) 20%, transparent);
+}
+select:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+@supports (appearance: base-select) {
+  select:not([multiple]),
+  ::picker(select) {
+    appearance: base-select;
+  }
+  select:not([multiple]) {
+    position: relative;
+    padding-right: 30px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  select:not([multiple])::picker-icon {
+    content: '';
+    position: absolute;
+    right: 11px;
+    top: calc(50% - 5px);
+    width: 10px;
+    height: 10px;
+    background: currentColor;
+    opacity: 0.55;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.5 3.5 5 7l3.5-3.5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+    transition: rotate 0.2s;
+  }
+  select:not([multiple]):open::picker-icon {
+    rotate: 180deg;
+  }
+  ::picker(select) {
+    border: 1px solid var(--rt-border, var(--line, #dfe7e2));
+    border-radius: 12px;
+    background: var(--rt-surface, #fff);
+    color: var(--rt-text, #26382e);
+    padding: 5px;
+    margin-block: 6px;
+    max-height: min(340px, 60vh);
+    min-width: anchor-size(width);
+    box-shadow:
+      0 12px 32px rgb(16 36 28 / 0.14),
+      0 2px 6px rgb(16 36 28 / 0.06);
+    opacity: 0;
+    translate: 0 -4px;
+    transition:
+      opacity 0.14s,
+      translate 0.14s,
+      overlay 0.14s allow-discrete,
+      display 0.14s allow-discrete;
+  }
+  ::picker(select):popover-open {
+    opacity: 1;
+    translate: 0 0;
+  }
+  @starting-style {
+    ::picker(select):popover-open {
+      opacity: 0;
+      translate: 0 -4px;
+    }
+  }
+  select:not([multiple]) option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.35;
+    white-space: normal;
+    cursor: pointer;
+  }
+  select:not([multiple]) option:is(:hover, :focus-visible) {
+    outline: none;
+    background: color-mix(in srgb, var(--client-primary, var(--green, #1d6b4c)) 9%, transparent);
+  }
+  select:not([multiple]) option:checked {
+    font-weight: 600;
+    color: var(--client-primary, var(--green, #1d6b4c));
+  }
+  select:not([multiple]) option::checkmark {
+    order: 1;
+    margin-left: auto;
+    content: '✓';
+  }
+  select:not([multiple]) option:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  select:not([multiple]) optgroup {
+    padding-top: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--rt-muted, #7c8c83);
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+}
