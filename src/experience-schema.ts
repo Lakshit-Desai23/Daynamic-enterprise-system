@@ -77,9 +77,13 @@ export const menuIcons = [
   'file',
   'clock',
   'check',
+  'bell',
+  'mail',
+  'settings',
 ];
 export function validateExperience(d: Definition) {
   validateDocuments(d);
+  validateLayout(d);
   if (d.menu !== undefined) {
     const models = new Set(d.models.map((m) => m.id)),
       ids = (list: unknown) =>
@@ -99,6 +103,29 @@ export function validateExperience(d: Definition) {
             ))),
       'Invalid menu settings.',
     );
+    if (d.menu.groups !== undefined) {
+      const pages = new Set((d.pages || []).map((p) => p.id)),
+        seen = new Set<string>();
+      assert(
+        Array.isArray(d.menu.groups) && d.menu.groups.length <= 20,
+        'The menu holds up to 20 groups.',
+      );
+      for (const g of d.menu.groups) {
+        assert(
+          g && typeof g.name === 'string' && g.name.length <= 60 && Array.isArray(g.items),
+          'Invalid menu group.',
+        );
+        for (const item of g.items) {
+          const [kind, id] = String(item).split(':');
+          assert(
+            ((kind === 'model' && models.has(id)) || (kind === 'page' && pages.has(id))) &&
+              !seen.has(item),
+            'Each menu entry must be a form or page, listed once.',
+          );
+          seen.add(item);
+        }
+      }
+    }
     if (d.menu.home !== undefined) {
       const [kind, id] = String(d.menu.home).split(':');
       assert(
@@ -291,6 +318,14 @@ export function validateExperience(d: Definition) {
 }
 export function pruneExperience(d: Definition, selected: Set<string>) {
   pruneDocuments(d, selected);
+  if (d.menu?.groups) {
+    const pages = new Set((d.pages || []).map((p) => p.id));
+    for (const g of d.menu.groups)
+      g.items = g.items.filter((item) => {
+        const [kind, id] = item.split(':');
+        return kind === 'page' ? pages.has(id) : selected.has(id);
+      });
+  }
   if (d.menu) {
     const keep = (id: string) => selected.has(id);
     if (d.menu.order) d.menu.order = d.menu.order.filter(keep);
@@ -426,5 +461,63 @@ function validateWidget(d: Definition, p: NonNullable<Definition['pages']>[numbe
           ['date', 'datetime'].includes(g.type)),
       `${w.title}: a period needs a date field to group by.`,
     );
+  }
+}
+
+const safeLink = (url: unknown) =>
+  typeof url === 'string' &&
+  url.length <= 300 &&
+  /^(https?:\/\/|mailto:|tel:)[^\s<>"]+$/i.test(url);
+const links = (list: unknown, what: string) => {
+  if (list === undefined) return;
+  assert(Array.isArray(list) && list.length <= 8, `${what}: up to eight links.`);
+  for (const l of list as any[])
+    assert(
+      l && typeof l.label === 'string' && l.label.trim() && l.label.length <= 60 && safeLink(l.url),
+      `${what}: each link needs a label and a web, e-mail (mailto:) or phone (tel:) address.`,
+    );
+};
+const shortText = (v: unknown, max: number) =>
+  v === undefined || (typeof v === 'string' && v.length <= max);
+/** The top bar, side menu and footer. */
+export function validateLayout(d: Definition) {
+  const l = d.layout;
+  if (l === undefined) return;
+  assert(l && typeof l === 'object', 'Invalid layout.');
+  const h = l.header,
+    s = l.sidebar,
+    f = l.footer;
+  if (h !== undefined) {
+    assert(
+      h &&
+        (h.style === undefined || ['light', 'brand', 'dark'].includes(h.style)) &&
+        shortText(h.title, 120) &&
+        (h.items === undefined ||
+          (Array.isArray(h.items) &&
+            h.items.length <= 5 &&
+            new Set(h.items).size === h.items.length &&
+            h.items.every((i) => ['title', 'search', 'links', 'setup', 'bell'].includes(i)))),
+      'Invalid top bar settings.',
+    );
+    links(h.links, 'Top bar');
+  }
+  if (s !== undefined)
+    assert(
+      s &&
+        (s.width === undefined || ['narrow', 'normal', 'wide'].includes(s.width)) &&
+        (s.labels === undefined || typeof s.labels === 'boolean') &&
+        (s.account === undefined || typeof s.account === 'boolean') &&
+        shortText(s.note, 160),
+      'Invalid side menu settings.',
+    );
+  if (f !== undefined) {
+    assert(
+      f &&
+        (f.show === undefined || typeof f.show === 'boolean') &&
+        shortText(f.text, 300) &&
+        (f.align === undefined || ['left', 'center', 'right', 'split'].includes(f.align)),
+      'Invalid footer settings.',
+    );
+    links(f.links, 'Footer');
   }
 }

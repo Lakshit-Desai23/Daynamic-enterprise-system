@@ -52,7 +52,7 @@ const iconPaths = {
     'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15.6H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 9 4.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
   menu: 'M3 6h18 M3 12h18 M3 18h18',
 };
-export const menuIcons = Object.keys(iconPaths);
+export const menuIcons = Object.keys(iconPaths).filter((name) => name !== 'menu');
 /** A fitting icon for a form that has none chosen, from words in its name. */
 const iconWords = [
   [/payment|payroll|salary|expense|fee|account|ledger/i, 'money'],
@@ -300,33 +300,68 @@ export function mountRuntime(root, definition, base, options = {}) {
       navButton = (key, icon, label) =>
         `<button data-go="${esc(key)}" class="${activePage === key ? 'active' : ''}" ${activePage === key ? 'aria-current="page"' : ''}>${menuIcon(icon)}<span>${esc(label)}</span></button>`,
       ws = options.workspaces;
-    root.innerHTML = `<div class="rt-app"><aside class="rt-side"><div class="rt-brand">${logoMark(theme, d.name)}<div><strong>${esc(d.name)}</strong><small>${esc(theme.tagline || 'Business workspace')}</small></div></div>${
+    const layout = d.layout || {},
+      header = layout.header || {},
+      side = layout.sidebar || {},
+      foot = layout.footer || {},
+      items = header.items || ['search', 'setup', 'bell'],
+      linkList = (list, cls) =>
+        (list || [])
+          .map(
+            (l) =>
+              `<a class="${cls}" href="${esc(l.url)}"${/^https?:/i.test(l.url) ? ' target="_blank" rel="noopener noreferrer"' : ''}>${esc(l.label)}</a>`,
+          )
+          .join(''),
+      fill = (text) =>
+        String(text || '')
+          .replaceAll('{year}', String(new Date().getFullYear()))
+          .replaceAll('{app}', d.name),
+      bell = extraOf('@x:inbox')
+        ? `<button type="button" class="rt-bell" data-go="@x:inbox" aria-label="Notifications${unread ? ', ' + unread + ' unread' : ''}">${menuIcon('bell')}${unread ? `<span>${unread > 99 ? '99+' : unread}</span>` : ''}</button>`
+        : '',
+      // The top bar's parts in the designed order; the search box and setup link share a slot.
+      part = (item) =>
+        item === 'title'
+          ? header.title
+            ? `<div class="rt-top-title">${esc(header.title)}</div>`
+            : ''
+          : item === 'links'
+            ? header.links?.length
+              ? `<nav class="rt-top-links" aria-label="Links">${linkList(header.links, 'rt-top-link')}</nav>`
+              : ''
+            : item === 'bell'
+              ? bell
+              : item === 'search'
+                ? '<div class="rt-experience-tools"></div>'
+                : '',
+      before = items.slice(0, Math.max(0, items.indexOf('bell'))),
+      top = (items.includes('bell') ? before : items).map(part).join(''),
+      end = items.includes('bell') ? items.slice(items.indexOf('bell')).map(part).join('') : '';
+    root.innerHTML = `<div class="rt-app side-${side.width || 'normal'}${side.labels === false ? ' no-labels' : ''} header-${header.style || 'light'}${items.includes('setup') ? '' : ' no-setup'}"><aside class="rt-side"><div class="rt-brand">${logoMark(theme, d.name)}<div><strong>${esc(d.name)}</strong><small>${esc(theme.tagline || 'Business workspace')}</small></div></div>${
       ws && ws.apps.length > 1
         ? `<label class="rt-switch"><span class="rt-sr">Client workspace</span><select data-workspace>${ws.apps.map((a) => `<option value="${esc(a.id)}" ${a.id === ws.current ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>`
         : ''
-    }<nav class="rt-nav" aria-label="Application models">${navButton(HOME, 'home', 'Home')}${
-      availablePages().length
-        ? `<small>Dashboards</small>${availablePages()
-            .map((p) => navButton(p.id, 'chart', p.name))
-            .join('')}`
-        : ''
-    }${modelNavigation(menuModels(available))}${
+    }<nav class="rt-nav" aria-label="Application models">${navButton(HOME, 'home', 'Home')}${menuHtml(available, navButton)}${
       extras.length
         ? `<small>Workspace</small>${extras.map((x) => navButton('@x:' + x.id, x.icon, x.name)).join('')}`
         : ''
-    }</nav>${
-      options.account && currentUser
+    }</nav>${side.note ? `<p class="rt-side-note">${esc(fill(side.note))}</p>` : ''}${
+      options.account && currentUser && side.account !== false
         ? `<div class="rt-side-foot"><button type="button" class="rt-account" aria-haspopup="true" aria-expanded="false"><span class="rt-avatar">${esc(initials(currentUser.name))}</span><span class="rt-account-text"><strong>${esc(currentUser.name)}</strong><small>${esc(roleName)}</small></span></button><div class="rt-account-menu" hidden></div></div>`
         : ''
-    }</aside><div class="rt-scrim" data-close-nav></div><div class="rt-frame"><header class="rt-top"><button type="button" class="rt-nav-toggle" aria-label="Open menu">${menuIcon('menu')}</button><div class="rt-experience-tools"></div><div class="rt-top-end">${
+    }</aside><div class="rt-scrim" data-close-nav></div><div class="rt-frame"><header class="rt-top"><button type="button" class="rt-nav-toggle" aria-label="Open menu">${menuIcon('menu')}</button>${items.includes('search') ? '' : '<div class="rt-experience-tools rt-no-search"></div>'}${top}<div class="rt-top-end">${
       currentUser?.canPreview
         ? `<label class="rt-role">Preview as <select aria-label="Preview role">${d.roles.map((r) => `<option value="${r.id}" ${r.id === role ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>`
         : ''
-    }${
-      extraOf('@x:inbox')
-        ? `<button type="button" class="rt-bell" data-go="@x:inbox" aria-label="Notifications${unread ? ', ' + unread + ' unread' : ''}">${menuIcon('bell')}${unread ? `<span>${unread > 99 ? '99+' : unread}</span>` : ''}</button>`
+    }${end}${
+      options.account && currentUser && side.account === false
+        ? `<div class="rt-side-foot rt-top-account"><button type="button" class="rt-account" aria-haspopup="true" aria-expanded="false" aria-label="Account"><span class="rt-avatar">${esc(initials(currentUser.name))}</span></button><div class="rt-account-menu" hidden></div></div>`
         : ''
-    }</div></header><main class="rt-main"><div class="rt-notice" role="status" hidden></div><div class="rt-content"></div></main></div></div><dialog class="rt-dialog"></dialog>`;
+    }</div></header><main class="rt-main"><div class="rt-notice" role="status" hidden></div><div class="rt-content"></div></main>${
+      foot.show
+        ? `<footer class="rt-footer align-${foot.align || 'center'}"><span>${esc(fill(foot.text || '© {year} {app}'))}</span>${foot.links?.length ? `<nav aria-label="Footer links">${linkList(foot.links, 'rt-footer-link')}</nav>` : ''}</footer>`
+        : ''
+    }</div></div><dialog class="rt-dialog"></dialog>`;
     const app = root.querySelector('.rt-app');
     root.querySelector('.rt-nav-toggle').onclick = () => app.classList.add('nav-open');
     root.querySelector('[data-close-nav]').onclick = () => app.classList.remove('nav-open');
@@ -387,6 +422,48 @@ export function mountRuntime(root, definition, base, options = {}) {
         }),
     );
   }
+  /**
+   * The menu between Home and the workspace pages: the groups arranged in the layout designer,
+   * or dashboards then forms grouped by module. Entries in no group follow, so nothing is lost.
+   */
+  function menuHtml(available, navButton) {
+    const groups = d.menu?.groups,
+      pages = availablePages();
+    if (!groups?.length)
+      return (
+        (pages.length
+          ? `<small>Dashboards</small>${pages.map((p) => navButton(p.id, 'chart', p.name)).join('')}`
+          : '') + modelNavigation(menuModels(available))
+      );
+    const used = new Set(),
+      entry = (item) => {
+        const [kind, id] = item.split(':');
+        if (used.has(item)) return '';
+        if (kind === 'page') {
+          const p = pages.find((x) => x.id === id);
+          if (!p) return '';
+          used.add(item);
+          return navButton(p.id, 'chart', p.name);
+        }
+        const m = available.find((x) => x.id === id);
+        if (!m || d.menu?.hidden?.includes(id)) return '';
+        used.add(item);
+        return modelButton(m);
+      };
+    let html = '';
+    for (const g of groups) {
+      const inner = g.items.map(entry).join('');
+      if (inner)
+        html += `<section class="rt-nav-group">${g.name ? `<small>${esc(g.name)}</small>` : ''}${inner}</section>`;
+    }
+    const rest = [
+      ...pages.map((p) => 'page:' + p.id),
+      ...menuModels(available).map((m) => 'model:' + m.id),
+    ]
+      .map(entry)
+      .join('');
+    return html + (rest ? `<section class="rt-nav-group">${rest}</section>` : '');
+  }
   /** Menu forms in the configured order, without the ones kept out of the menu. */
   function menuModels(available) {
     const order = d.menu?.order || [],
@@ -394,6 +471,10 @@ export function mountRuntime(root, definition, base, options = {}) {
     return available
       .filter((m) => !d.menu?.hidden?.includes(m.id))
       .sort((a, b) => rank(a.id) - rank(b.id));
+  }
+  function modelButton(m) {
+    const on = !activePage && m.id === modelId;
+    return `<button data-model="${m.id}" class="${on ? 'active' : ''}" ${on ? 'aria-current="page"' : ''}>${menuIcon(iconFor(d.menu?.icons?.[m.id], m.name))}<span>${esc(m.name)}</span></button>`;
   }
   function modelNavigation(available) {
     const used = new Set(),

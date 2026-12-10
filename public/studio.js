@@ -5,6 +5,7 @@ import { requirementWizard } from './requirement-wizard.js';
 import { setupHome, setupPath, setupButtons } from './setup-guide.js';
 import { workflowSetup } from './workflow-setup.js';
 import { workflowGraph } from './workflow-graph.js';
+import { openLayoutDesigner } from './layout-designer.js';
 import { mountWorkspaceModules } from './workspace-modules.js';
 import { editRecordPolicies } from './record-policies.js';
 import { mountBusinessPacks } from './business-packs.js';
@@ -431,7 +432,7 @@ function screenForm(m) {
 }
 function pageDesigner() {
   const m = model();
-  return `${header('APPLICATION / EXPERIENCE', 'Make it feel like their software.', 'Set the brand, arrange the screens, and see the result.', `<button class="button" data-nav="preview">${icon('play', 15)}Full preview</button>`)}<div class="designer-grid"><section class="designer-controls"><form id="theme-form" class="panel"><div class="section-top"><h2>Brand & appearance</h2>${icon('design', 18)}</div><div class="theme-presets" role="group" aria-label="Ready-made themes">${themePresets.map((p, i) => `<button type="button" class="theme-preset" data-theme-preset="${i}" style="--preset:${p.primary}" title="${esc(p.name)}"><span></span>${esc(p.name)}</button>`).join('')}</div><label>Application name<input name="name" required maxlength="120" value="${esc(d.name)}"></label><label>Tagline under the name<input name="tagline" maxlength="120" placeholder="Your business workspace" value="${esc(d.theme.tagline || '')}"></label><div class="logo-field"><span class="logo-preview" data-logo-preview>${d.theme.logo ? `<img src="${d.theme.logo}" alt="Current logo">` : esc(d.name.slice(0, 1))}</span><div><label class="button small">Upload logo<input type="file" accept="image/png,image/jpeg,image/webp" data-logo-file hidden></label>${d.theme.logo ? '<button type="button" class="text-button" data-logo-remove>Remove logo</button>' : ''}<small>PNG, JPEG or WebP. Large images are scaled down.</small></div><input type="hidden" name="logo" value="${esc(d.theme.logo || '')}"></div><label>Brand color<div class="color-field"><input name="primary" type="color" value="${d.theme.primary}"><code>${d.theme.primary}</code></div></label><div class="form-grid"><label>Colour mode<select name="mode">${[
+  return `${header('APPLICATION / EXPERIENCE', 'Make it feel like their software.', 'Set the brand, arrange the screens, and see the result.', `<span class="header-actions"><button class="primary" data-layout-designer>Design layout: menu, top bar, footer</button><button class="button" data-nav="preview">${icon('play', 15)}Full preview</button></span>`)}<div class="designer-grid"><section class="designer-controls"><form id="theme-form" class="panel"><div class="section-top"><h2>Brand & appearance</h2>${icon('design', 18)}</div><div class="theme-presets" role="group" aria-label="Ready-made themes">${themePresets.map((p, i) => `<button type="button" class="theme-preset" data-theme-preset="${i}" style="--preset:${p.primary}" title="${esc(p.name)}"><span></span>${esc(p.name)}</button>`).join('')}</div><label>Application name<input name="name" required maxlength="120" value="${esc(d.name)}"></label><label>Tagline under the name<input name="tagline" maxlength="120" placeholder="Your business workspace" value="${esc(d.theme.tagline || '')}"></label><div class="logo-field"><span class="logo-preview" data-logo-preview>${d.theme.logo ? `<img src="${d.theme.logo}" alt="Current logo">` : esc(d.name.slice(0, 1))}</span><div><label class="button small">Upload logo<input type="file" accept="image/png,image/jpeg,image/webp" data-logo-file hidden></label>${d.theme.logo ? '<button type="button" class="text-button" data-logo-remove>Remove logo</button>' : ''}<small>PNG, JPEG or WebP. Large images are scaled down.</small></div><input type="hidden" name="logo" value="${esc(d.theme.logo || '')}"></div><label>Brand color<div class="color-field"><input name="primary" type="color" value="${d.theme.primary}"><code>${d.theme.primary}</code></div></label><div class="form-grid"><label>Colour mode<select name="mode">${[
     ['light', 'Light'],
     ['dark', 'Dark'],
     ['auto', 'Follow the device'],
@@ -771,6 +772,7 @@ function render() {
     mountInbox($('#inbox-mount'), `/api/apps/${d.id}`).catch((e) => toast(e.message, true));
   if ($('#report-mount')) mountReports($('#report-mount'), d, `/api/apps/${d.id}`);
   if ($('[data-workflow-graph]')) mountWorkflowGraph($('[data-workflow-graph]'));
+  $('[data-layout-designer]')?.addEventListener('click', () => layoutDesigner());
   if ($('#versions-mount'))
     mountVersions($('#versions-mount'), d, `/api/apps/${d.id}`, pendingMigration, async (next) => {
       d = next;
@@ -1222,6 +1224,21 @@ function workflowDialog(edit = false) {
       render();
     }),
   );
+}
+/** The layout designer for the app's menu, top bar, side menu and footer. */
+function layoutDesigner(tab) {
+  openLayoutDesigner({
+    d,
+    base: `/api/apps/${d.id}`,
+    tab,
+    onSave: async ({ layout, menu, sidebar }) => {
+      await save((n) => {
+        n.layout = layout;
+        n.menu = menu;
+        n.theme.sidebar = sidebar;
+      }, 'Layout saved');
+    },
+  });
 }
 /** The workflow map of the selected workflow, wired to the move and time-limit dialogs. */
 function mountWorkflowGraph(target) {

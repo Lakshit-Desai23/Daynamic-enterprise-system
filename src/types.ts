@@ -286,9 +286,42 @@ export type AppMenu = {
   icons?: Record<string, string>;
   /** 'page:<id>' or 'model:<id>'. */
   home?: string;
+  /**
+   * The side menu arranged by hand: named groups of 'model:<id>' and 'page:<id>' entries.
+   * When set it replaces the module groups and the order above.
+   */
+  groups?: { name: string; items: string[] }[];
+};
+export type LayoutLink = { label: string; url: string };
+/** The app's frame: top bar, side menu and footer, as designed in the layout designer. */
+export type AppLayout = {
+  header?: {
+    style?: 'light' | 'brand' | 'dark';
+    /** What the top bar shows, left to right. */
+    items?: ('title' | 'search' | 'links' | 'setup' | 'bell')[];
+    title?: string;
+    links?: LayoutLink[];
+  };
+  sidebar?: {
+    width?: 'narrow' | 'normal' | 'wide';
+    /** Group headings in the menu. */
+    labels?: boolean;
+    /** The signed-in person's card at the bottom. */
+    account?: boolean;
+    /** A short line at the bottom, such as a support number. */
+    note?: string;
+  };
+  footer?: {
+    show?: boolean;
+    /** {year} and {app} are filled in. */
+    text?: string;
+    links?: LayoutLink[];
+    align?: 'left' | 'center' | 'right' | 'split';
+  };
 };
 export type Definition = {
   menu?: AppMenu;
+  layout?: AppLayout;
   documents?: DocumentTemplate[];
   pages?: AppPage[];
   recordActions?: RecordAction[];
