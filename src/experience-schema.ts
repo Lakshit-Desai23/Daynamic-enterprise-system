@@ -206,6 +206,46 @@ export function validateExperience(d: Definition) {
             )),
         `${m.name}: each form heading needs a title and the field it comes before.`,
       );
+      if (m.form.design !== undefined) {
+        const tabs = m.form.design?.tabs,
+          placed = new Set<string>();
+        assert(
+          Array.isArray(tabs) && tabs.length >= 1 && tabs.length <= 10,
+          `${m.name}: a designed form has 1 to 10 tabs.`,
+        );
+        for (const tab of tabs) {
+          assert(
+            tab &&
+              text(tab.title, 60) &&
+              Array.isArray(tab.sections) &&
+              tab.sections.length >= 1 &&
+              tab.sections.length <= 20,
+            `${m.name}: each tab needs a name and 1 to 20 sections.`,
+          );
+          for (const section of tab.sections) {
+            assert(
+              section &&
+                (section.title === undefined ||
+                  (typeof section.title === 'string' && section.title.length <= 80)) &&
+                [1, 2, 3, 4].includes(section.columns) &&
+                Array.isArray(section.fields),
+              `${m.name}: invalid form section.`,
+            );
+            for (const f of section.fields) {
+              assert(
+                f &&
+                  typeof f.id === 'string' &&
+                  m.fields.some((x) => x.id === f.id) &&
+                  !placed.has(f.id) &&
+                  (f.span === undefined ||
+                    (Number.isInteger(f.span) && f.span >= 1 && f.span <= section.columns)),
+                `${m.name}: each field appears once in the form, no wider than its section.`,
+              );
+              placed.add(f.id);
+            }
+          }
+        }
+      }
       const seen = new Set();
       for (const section of m.form.related || []) {
         const child = d.models.find((m) => m.id === section?.model);

@@ -724,12 +724,40 @@ export function mountRuntime(root, definition, base, options = {}) {
     return String(value);
   }
   /** Kanban board: one column per option of the board field; cards move between columns. */
+  /**
+   * A card's content: an optional picture, a title, a subtitle and a badge chosen in the screen
+   * designer, then the other visible fields. Without a design the first field is the title.
+   */
+  function cardBody(m, fields, row, limit = Infinity) {
+    const c = m.screen.card || {},
+      pick = (id) => (id ? m.fields.find((f) => f.id === id) : undefined),
+      title = pick(c.title) || fields[0],
+      subtitle = pick(c.subtitle),
+      badge = pick(c.badge),
+      image = pick(c.image),
+      used = new Set([title, subtitle, badge, image].filter(Boolean).map((f) => f.id)),
+      rest = fields
+        .filter((f) => !used.has(f.id))
+        .slice(0, limit === Infinity ? undefined : Math.max(0, limit - used.size)),
+      value = (f) => format(f, row.values[f.id], row);
+    const picture =
+      image && row.values[image.id]
+        ? `<div class="rt-card-media"><img alt="" src="${fileUrl(row, row.values[image.id], true)}" loading="lazy"></div>`
+        : '';
+    return `${picture}<div class="rt-card-head"><div><h3>${value(title)}</h3>${subtitle ? `<p class="rt-card-sub">${value(subtitle)}</p>` : ''}</div>${badge && row.values[badge.id] !== undefined && row.values[badge.id] !== null && row.values[badge.id] !== '' ? `<span class="rt-card-badge">${value(badge)}</span>` : ''}</div>${rest
+      .map((f) =>
+        c.labels === false
+          ? `<p class="bare">${value(f)}</p>`
+          : `<p><span>${esc(f.name)}</span>${value(f)}</p>`,
+      )
+      .join('')}`;
+  }
   function kanban(m, fields, list, can, tint, actions) {
     const board = m.fields.find((f) => f.id === m.screen.board),
       movable = !!can.update && fieldRule(m.id, board.id) !== 'readonly',
       columns = [...board.options];
     if (list.some((row) => !board.options.includes(row.values[board.id]))) columns.unshift('');
-    const shown = fields.filter((f) => f.id !== board.id).slice(0, 4);
+    const shown = fields.filter((f) => f.id !== board.id);
     return `<div class="rt-kanban" role="list" aria-label="${esc(m.name)} board">${columns
       .map((option) => {
         const cards = list.filter((row) =>
@@ -738,10 +766,7 @@ export function mountRuntime(root, definition, base, options = {}) {
         return `<section class="rt-column" role="listitem" data-column="${esc(option)}" aria-label="${esc(option || 'No ' + board.name)}: ${cards.length}"><header>${option ? format(board, option, null) : `<span class="rt-badge">No ${esc(board.name)}</span>`}<small>${cards.length}</small></header><div class="rt-column-cards">${cards
           .map(
             (row) =>
-              `<article class="rt-kcard"${tint(row)} data-card="${row.id}" ${movable ? 'draggable="true"' : ''}><h3>${format(shown[0] || board, row.values[(shown[0] || board).id], row)}</h3>${shown
-                .slice(1)
-                .map((f) => `<p><span>${esc(f.name)}</span>${format(f, row.values[f.id], row)}</p>`)
-                .join('')}<footer>${actions(row)}${
+              `<article class="rt-kcard"${tint(row)} data-card="${row.id}" ${movable ? 'draggable="true"' : ''}>${cardBody(m, shown.length ? shown : [board], row, 4)}<footer>${actions(row)}${
                 movable
                   ? `<select data-move-card="${row.id}" aria-label="Move ${esc(plainValue(shown[0] || board, row.values[(shown[0] || board).id]) || 'record')} to another column"><option value="">Move to…</option>${board.options
                       .filter((o) => o !== row.values[board.id])
@@ -822,7 +847,10 @@ export function mountRuntime(root, definition, base, options = {}) {
   /** Month calendar of the screen's date field, Monday first. */
   function calendar(m, list, tint) {
     const dateField = m.fields.find((f) => f.id === m.screen.dateField),
-      title = m.fields.find((f) => m.screen.visible.includes(f.id)) || m.fields[0],
+      title =
+        m.fields.find((f) => f.id === m.screen.card?.title) ||
+        m.fields.find((f) => f.id === m.screen.visible[0]) ||
+        m.fields[0],
       [y, mo] = month.split('-').map(Number),
       first = new Date(y, mo - 1, 1),
       days = new Date(y, mo, 0).getDate(),
@@ -865,7 +893,7 @@ export function mountRuntime(root, definition, base, options = {}) {
   }
   function renderRecords() {
     const m = shownModel(d.models.find((m) => m.id === modelId)),
-      fields = m.fields.filter((f) => m.screen.visible.includes(f.id)),
+      fields = m.screen.visible.map((id) => m.fields.find((f) => f.id === id)).filter(Boolean),
       view = viewOf(m);
     const filtered = rows,
       can = permission(modelId);
@@ -908,14 +936,17 @@ export function mountRuntime(root, definition, base, options = {}) {
             )
             .join('')}<td></td></tr></tfoot>`
         : '';
-    const table = `<div class="rt-table-wrap"><table><thead><tr>${fields.map((f) => `<th>${esc(f.name)}</th>`).join('')}<th><span class="rt-sr">Actions</span></th></tr></thead><tbody>${body}</tbody>${totalsRow}</table></div>`;
-    const cards = `<div class="rt-cards">${filtered
+    const look = m.screen.table || {},
+      tableClass = [
+        'density-' + (look.density || 'comfortable'),
+        look.striped ? 'striped' : '',
+        look.wrap ? 'wrap' : '',
+      ].join(' ');
+    const table = `<div class="rt-table-wrap ${tableClass}"><table><thead><tr>${fields.map((f) => `<th>${esc(f.name)}</th>`).join('')}<th><span class="rt-sr">Actions</span></th></tr></thead><tbody>${body}</tbody>${totalsRow}</table></div>`;
+    const cards = `<div class="rt-cards size-${esc(m.screen.card?.size || 'medium')}">${filtered
       .map(
         (row) =>
-          `<article class="rt-card"${tint(row)}><h3>${format(fields[0], row.values[fields[0].id], row)}</h3>${fields
-            .slice(1)
-            .map((f) => `<p><span>${esc(f.name)}</span>${format(f, row.values[f.id], row)}</p>`)
-            .join('')}${actions(row)}</article>`,
+          `<article class="rt-card"${tint(row)}>${cardBody(m, fields, row)}${actions(row)}</article>`,
       )
       .join('')}</div>`;
     let content = '';
@@ -1026,6 +1057,59 @@ export function mountRuntime(root, definition, base, options = {}) {
         }),
     );
   }
+  /**
+   * The fields of a record form: as designed (tabs of sections with their own columns and field
+   * widths) or, without a design, in the form's order with its headings. A field the design does
+   * not place follows at the end, so a new field is never lost.
+   */
+  function formBody(m, field) {
+    const order = m.form?.order || m.fields.map((f) => f.id),
+      ordered = [...m.fields].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)),
+      design = m.form?.design;
+    if (!design?.tabs?.length)
+      return `<div class="rt-fields cols-${m.form?.columns || 2}">${ordered
+        .map((f) => headingBefore(m, f.id) + field(f))
+        .join('')}</div>`;
+    const placed = new Set(
+        design.tabs.flatMap((t) => t.sections.flatMap((s) => s.fields.map((x) => x.id))),
+      ),
+      leftover = ordered.filter((f) => !placed.has(f.id)),
+      tabs = design.tabs.map((t, ti) => ({
+        ...t,
+        sections: t.sections.map((s, si) => ({
+          ...s,
+          fields: [
+            ...s.fields,
+            ...(ti === design.tabs.length - 1 && si === t.sections.length - 1
+              ? leftover.map((f) => ({ id: f.id }))
+              : []),
+          ],
+        })),
+      })),
+      section = (s) => {
+        const inner = s.fields
+          .map((x) => {
+            const f = m.fields.find((f) => f.id === x.id);
+            return f ? field(f, Math.min(x.span || 1, s.columns)) : '';
+          })
+          .join('');
+        return inner
+          ? `<section class="rt-form-block">${s.title ? `<h3 class="rt-form-section">${esc(s.title)}</h3>` : ''}<div class="rt-fields cols-${s.columns}">${inner}</div></section>`
+          : '';
+      };
+    if (tabs.length === 1) return tabs[0].sections.map(section).join('');
+    return `<div class="rt-form-tabs" role="tablist">${tabs
+      .map(
+        (t, i) =>
+          `<button type="button" role="tab" data-form-tab="${i}" aria-selected="${i === 0}">${esc(t.title)}</button>`,
+      )
+      .join('')}</div>${tabs
+      .map(
+        (t, i) =>
+          `<div class="rt-form-panel" role="tabpanel" data-form-panel="${i}" ${i ? 'hidden' : ''}>${t.sections.map(section).join('')}</div>`,
+      )
+      .join('')}`;
+  }
   async function edit(row, overriddenModel = modelId, prefill = {}, afterSave) {
     const m = shownModel(d.models.find((m) => m.id === overriddenModel)),
       can = permission(overriddenModel),
@@ -1121,20 +1205,7 @@ export function mountRuntime(root, definition, base, options = {}) {
               .map((t) => ({ w, t })),
           )
         : [];
-    dialog.innerHTML = `<form><header><div><small>${esc(m.name.toUpperCase())}</small><h2>${row ? esc(plainValue(m.fields[0], row.values[m.fields[0].id]) || m.name) : 'New ' + esc(m.name.replace(/s$/, '').toLowerCase())}</h2></div><button type="button" class="rt-close" aria-label="Close dialog">×</button></header><div class="rt-form-error" role="alert" hidden></div>${recordLocked ? '<p class="rt-lock-notice">This record is locked. Use an authorized workflow action to continue.</p>' : ''}<p class="rt-form-help">${esc(m.form?.help || '')}</p><div class="rt-fields cols-${m.form?.columns || 2}">${[
-      ...m.fields,
-    ]
-      .sort(
-        (a, b) =>
-          (m.form?.order || m.fields.map((f) => f.id)).indexOf(a.id) -
-          (m.form?.order || m.fields.map((f) => f.id)).indexOf(b.id),
-      )
-      .map(
-        (f) =>
-          // A heading chosen in the form designer comes before its field.
-          `${headingBefore(m, f.id)}<${grouped(f) ? `div role="group" class="rt-field-group${f.width === 'full' ? ' rt-full' : ''}" aria-labelledby="rt-group-${f.id}"` : `label${f.width === 'full' ? ' class="rt-full"' : ''}`} data-field-wrapper="${f.id}">${grouped(f) ? `<span id="rt-group-${f.id}">${esc(f.name)}${f.required ? ' *' : ''}</span>` : esc(f.name) + (f.required ? ' *' : '')}${input(f)}${f.help ? `<small class="rt-help" id="rt-help-${f.id}">${esc(f.help)}</small>` : ''}${controlled.has(f.id) ? '<small>Managed by workflow</small>' : fieldRule(m.id, f.id) === 'readonly' ? '<small>Read only for your role</small>' : f.rollup ? '<small>Calculated from related records</small>' : f.formula ? '<small>Calculated on the server</small>' : ''}</${grouped(f) ? 'div' : 'label'}>`,
-      )
-      .join('')}</div>${
+    dialog.innerHTML = `<form><header><div><small>${esc(m.name.toUpperCase())}</small><h2>${row ? esc(plainValue(m.fields[0], row.values[m.fields[0].id]) || m.name) : 'New ' + esc(m.name.replace(/s$/, '').toLowerCase())}</h2></div><button type="button" class="rt-close" aria-label="Close dialog">×</button></header><div class="rt-form-error" role="alert" hidden></div>${recordLocked ? '<p class="rt-lock-notice">This record is locked. Use an authorized workflow action to continue.</p>' : ''}<p class="rt-form-help">${esc(m.form?.help || '')}</p>${formBody(m, (f, span) => `<${grouped(f) ? `div role="group" class="rt-field-group${f.width === 'full' && !span ? ' rt-full' : ''}"${span ? ` style="grid-column:span ${span}"` : ''} aria-labelledby="rt-group-${f.id}"` : `label${f.width === 'full' && !span ? ' class="rt-full"' : ''}${span ? ` style="grid-column:span ${span}"` : ''}`} data-field-wrapper="${f.id}">${grouped(f) ? `<span id="rt-group-${f.id}">${esc(f.name)}${f.required ? ' *' : ''}</span>` : esc(f.name) + (f.required ? ' *' : '')}${input(f)}${f.help ? `<small class="rt-help" id="rt-help-${f.id}">${esc(f.help)}</small>` : ''}${controlled.has(f.id) ? '<small>Managed by workflow</small>' : fieldRule(m.id, f.id) === 'readonly' ? '<small>Read only for your role</small>' : f.rollup ? '<small>Calculated from related records</small>' : f.formula ? '<small>Calculated on the server</small>' : ''}</${grouped(f) ? 'div' : 'label'}>`)}${
       row
         ? '<section class="rt-extra-actions"><button type="button" class="rt-link" data-print-record>Print / Save PDF</button>' +
           (d.documents || [])
@@ -1187,6 +1258,29 @@ export function mountRuntime(root, definition, base, options = {}) {
         buttons.forEach((b) => (b.disabled = false));
       }
     };
+    // Form tabs; a field that needs attention brings its tab forward.
+    const showTab = (i) => {
+      dialog
+        .querySelectorAll('[data-form-tab]')
+        .forEach((b) => b.setAttribute('aria-selected', String(b.dataset.formTab === String(i))));
+      dialog
+        .querySelectorAll('[data-form-panel]')
+        .forEach((p) => (p.hidden = p.dataset.formPanel !== String(i)));
+    };
+    dialog
+      .querySelectorAll('[data-form-tab]')
+      .forEach((b) => (b.onclick = () => showTab(b.dataset.formTab)));
+    dialog.querySelector('form').addEventListener(
+      'invalid',
+      (e) => {
+        const panel = e.target.closest?.('[data-form-panel]');
+        if (panel?.hidden) {
+          showTab(panel.dataset.formPanel);
+          setTimeout(() => e.target.reportValidity(), 0);
+        }
+      },
+      true,
+    );
     dialog.querySelector('form').onsubmit = (e) => {
       e.preventDefault();
       const form = new FormData(e.target),

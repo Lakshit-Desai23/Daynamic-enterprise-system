@@ -6,6 +6,8 @@ import { setupHome, setupPath, setupButtons } from './setup-guide.js';
 import { workflowSetup } from './workflow-setup.js';
 import { workflowGraph } from './workflow-graph.js';
 import { openLayoutDesigner } from './layout-designer.js';
+import { openScreenDesigner } from './screen-designer.js';
+import { designForm } from './form-designer.js';
 import { mountWorkspaceModules } from './workspace-modules.js';
 import { editRecordPolicies } from './record-policies.js';
 import { mountBusinessPacks } from './business-packs.js';
@@ -393,7 +395,7 @@ function screenForm(m) {
         .join(''),
     selects = m.fields.filter((f) => f.type === 'select'),
     coloured = m.fields.filter((f) => ['select', 'multiselect'].includes(f.type));
-  return `<form id="screen-form" class="panel"><h2>Model screens</h2><label>Model<select id="screen-model">${d.models.map((x) => `<option value="${x.id}" ${x.id === m.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label><label>Layout<select name="layout">${[
+  return `<form id="screen-form" class="panel"><h2>Model screens</h2><div class="header-actions"><button type="button" class="primary" data-screen-designer>Design this screen</button><button type="button" class="button" data-form-designer>Design the form</button></div><label>Model<select id="screen-model">${d.models.map((x) => `<option value="${x.id}" ${x.id === m.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label><label>Layout<select name="layout">${[
     ['table', 'Data table'],
     ['cards', 'Record cards'],
     ['kanban', 'Kanban board'],
@@ -773,6 +775,25 @@ function render() {
   if ($('#report-mount')) mountReports($('#report-mount'), d, `/api/apps/${d.id}`);
   if ($('[data-workflow-graph]')) mountWorkflowGraph($('[data-workflow-graph]'));
   $('[data-layout-designer]')?.addEventListener('click', () => layoutDesigner());
+  $('[data-screen-designer]')?.addEventListener('click', () =>
+    openScreenDesigner({
+      d,
+      model: model().id,
+      base: `/api/apps/${d.id}`,
+      onSave: async (screen) => {
+        await save(
+          (n) => (n.models.find((x) => x.id === model().id).screen = screen),
+          'Screen saved',
+        );
+        render();
+      },
+    }),
+  );
+  $('[data-form-designer]')?.addEventListener('click', () =>
+    designForm({ d, model: model().id, save: (fn) => save(fn, 'Form saved') }).then(
+      (saved) => saved && render(),
+    ),
+  );
   if ($('#versions-mount'))
     mountVersions($('#versions-mount'), d, `/api/apps/${d.id}`, pendingMigration, async (next) => {
       d = next;
@@ -856,7 +877,13 @@ function render() {
         target.screen = Object.fromEntries(
           Object.entries({
             layout: f.get('layout'),
-            visible: f.getAll('visible'),
+            // Keeps the column order from the screen designer; newly ticked fields go last.
+            visible: [
+              ...target.screen.visible.filter((id) => f.getAll('visible').includes(id)),
+              ...f.getAll('visible').filter((id) => !target.screen.visible.includes(id)),
+            ],
+            card: target.screen.card,
+            table: target.screen.table,
             board: pick('board'),
             dateField: pick('dateField'),
             sort: pick('sortField')
@@ -1117,6 +1144,10 @@ function fieldDialog(id) {
         target.fields = target.fields.filter((x) => x.id !== f.id);
         target.screen.visible = target.screen.visible.filter((x) => x !== f.id);
         if (target.form) target.form.order = target.form.order.filter((id) => id !== f.id);
+        for (const t of target.form?.design?.tabs || [])
+          for (const s of t.sections) s.fields = s.fields.filter((x) => x.id !== f.id);
+        for (const key of ['title', 'subtitle', 'badge', 'image'])
+          if (target.screen.card?.[key] === f.id) delete target.screen.card[key];
         for (const key of ['board', 'dateField', 'groupBy', 'rowColor'])
           if (target.screen[key] === f.id) delete target.screen[key];
         if (target.screen.sort?.field === f.id) delete target.screen.sort;

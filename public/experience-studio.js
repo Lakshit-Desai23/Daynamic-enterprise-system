@@ -1,5 +1,6 @@
 import { openLayoutDesigner } from './layout-designer.js';
 import { openPageBuilder } from './page-builder.js';
+import { designForm } from './form-designer.js';
 import { esc } from './runtime.js';
 import { documentEditor, duplicateTemplate } from './document-editor.js';
 const uid = (prefix) => prefix + '_' + crypto.randomUUID().replaceAll('-', '').slice(0, 12);
@@ -31,7 +32,7 @@ function modal(title, content, onSave) {
 const roleChecks = (d, roles = ['admin']) =>
   `<fieldset><legend>Who can use this?</legend>${d.roles.map((r) => `<label class="feature-check"><input type="checkbox" name="roles" value="${r.id}" ${roles.includes(r.id) ? 'checked' : ''}>${esc(r.name)}</label>`).join('')}</fieldset>`;
 export function mountExperienceStudio(root, d, save, refresh) {
-  root.innerHTML = `<section class="pack-picker"><article class="panel pack-panel"><h2>Pages & dashboards</h2><p class="muted">Build pages from metrics, charts, recent records and text.</p><button class="primary" data-new-page>Add page</button>${(d.pages || []).map((p) => `<p><button class="text-button" data-page="${p.id}">${esc(p.name)} · ${p.widgets.length} widgets</button><button class="text-button" data-delete-page="${p.id}">Remove</button></p>`).join('')}</article><article class="panel pack-panel"><h2>Forms & related records</h2><p class="muted">Order fields, add help, show fields conditionally and enable attachments.</p><label>Choose a form<select data-form><option value="">Choose…</option>${d.models.map((m) => option(m.id, m.name)).join('')}</select></label></article><article class="panel pack-panel"><h2>Custom record buttons</h2><p class="muted">Update fields or create related records in one transaction, with the user's permissions.</p><button class="primary" data-new-action ${d.models.length ? '' : 'disabled'}>Add button</button>${(d.recordActions || []).map((a) => `<p><button class="text-button" data-action-edit="${a.id}">${esc(a.name)}</button><button class="text-button" data-action-delete="${a.id}">Remove</button></p>`).join('')}</article><article class="panel pack-panel"><h2>Printable documents</h2><p class="muted">Design invoices, quotations, receipts and cost sheets that people save as PDF.</p><button class="primary" data-new-document ${d.models.length ? '' : 'disabled'}>Add document</button>${d.documents?.length ? `<ul class="doc-template-list">${d.documents.map((t) => `<li><div><button class="text-button" data-document-edit="${esc(t.id)}">${esc(t.name)}</button><small>${esc(d.models.find((m) => m.id === t.model)?.name || '')}</small></div><span><button class="text-button" data-document-copy="${esc(t.id)}" aria-label="Duplicate ${esc(t.name)}">Duplicate</button><button class="text-button" data-document-delete="${esc(t.id)}" aria-label="Remove ${esc(t.name)}">Remove</button></span></li>`).join('')}</ul>` : ''}</article></section><section class="panel pack-panel"><h2>App menu & home page</h2><p class="muted">Arrange the menu by dragging, group it, choose icons and the screen that opens first, and design the top bar, side menu and footer.</p><button class="primary" data-layout-menu>Open layout designer</button></section><section class="panel pack-panel"><h2>Client onboarding</h2><p class="muted">Set up the welcome checklist for each installation. Company details and completion progress stay in that installation.</p><button class="button" data-onboarding>Edit checklist</button></section>`;
+  root.innerHTML = `<section class="pack-picker"><article class="panel pack-panel"><h2>Pages & dashboards</h2><p class="muted">Build pages from metrics, charts, recent records and text.</p><button class="primary" data-new-page>Add page</button>${(d.pages || []).map((p) => `<p><button class="text-button" data-page="${p.id}">${esc(p.name)} · ${p.widgets.length} widgets</button><button class="text-button" data-delete-page="${p.id}">Remove</button></p>`).join('')}</article><article class="panel pack-panel"><h2>Forms & related records</h2><p class="muted">Design each form by dragging fields into tabs, sections and columns. Settings covers help, conditions, defaults and related records.</p><ul class="doc-template-list">${d.models.map((m) => `<li><div><strong>${esc(m.name)}</strong><small>${m.form?.design ? m.form.design.tabs.length + ' tab' + (m.form.design.tabs.length > 1 ? 's' : '') + ' · designed' : m.fields.length + ' fields'}</small></div><span><button class="button small" data-form-design="${esc(m.id)}">Design</button><button class="text-button" data-form-settings="${esc(m.id)}">Settings</button></span></li>`).join('')}</ul></article><article class="panel pack-panel"><h2>Custom record buttons</h2><p class="muted">Update fields or create related records in one transaction, with the user's permissions.</p><button class="primary" data-new-action ${d.models.length ? '' : 'disabled'}>Add button</button>${(d.recordActions || []).map((a) => `<p><button class="text-button" data-action-edit="${a.id}">${esc(a.name)}</button><button class="text-button" data-action-delete="${a.id}">Remove</button></p>`).join('')}</article><article class="panel pack-panel"><h2>Printable documents</h2><p class="muted">Design invoices, quotations, receipts and cost sheets that people save as PDF.</p><button class="primary" data-new-document ${d.models.length ? '' : 'disabled'}>Add document</button>${d.documents?.length ? `<ul class="doc-template-list">${d.documents.map((t) => `<li><div><button class="text-button" data-document-edit="${esc(t.id)}">${esc(t.name)}</button><small>${esc(d.models.find((m) => m.id === t.model)?.name || '')}</small></div><span><button class="text-button" data-document-copy="${esc(t.id)}" aria-label="Duplicate ${esc(t.name)}">Duplicate</button><button class="text-button" data-document-delete="${esc(t.id)}" aria-label="Remove ${esc(t.name)}">Remove</button></span></li>`).join('')}</ul>` : ''}</article></section><section class="panel pack-panel"><h2>App menu & home page</h2><p class="muted">Arrange the menu by dragging, group it, choose icons and the screen that opens first, and design the top bar, side menu and footer.</p><button class="primary" data-layout-menu>Open layout designer</button></section><section class="panel pack-panel"><h2>Client onboarding</h2><p class="muted">Set up the welcome checklist for each installation. Company details and completion progress stay in that installation.</p><button class="button" data-onboarding>Edit checklist</button></section>`;
   const run = (fn) => async () => {
     try {
       await fn();
@@ -69,9 +70,18 @@ export function mountExperienceStudio(root, d, save, refresh) {
       },
     });
   }
-  root.querySelector('[data-form]').onchange = (e) => {
-    if (e.target.value) formEditor(d.models.find((m) => m.id === e.target.value));
-  };
+  root
+    .querySelectorAll('[data-form-settings]')
+    .forEach(
+      (b) => (b.onclick = () => formEditor(d.models.find((m) => m.id === b.dataset.formSettings))),
+    );
+  root
+    .querySelectorAll('[data-form-design]')
+    .forEach(
+      (b) =>
+        (b.onclick = () =>
+          designForm({ d, model: b.dataset.formDesign, save }).then((saved) => saved && refresh())),
+    );
   function formEditor(m) {
     const fields = structuredClone(m.fields),
       order = [...(m.form?.order || m.fields.map((f) => f.id))],
@@ -98,6 +108,7 @@ export function mountExperienceStudio(root, d, save, refresh) {
             related: f.getAll('related').map((i) => sections[Number(i)]),
             ...(f.get('columns') !== '2' ? { columns: Number(f.get('columns')) } : {}),
             ...(sectionList.length ? { sections: sectionList } : {}),
+            ...(m.form?.design ? { design: m.form.design } : {}),
           };
         });
         refresh();

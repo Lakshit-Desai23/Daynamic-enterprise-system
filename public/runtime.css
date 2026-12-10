@@ -1750,3 +1750,147 @@ body.rt-standalone-body > .session-controls {
     padding: 14px 16px;
   }
 }
+
+/* Forms designed in the form designer: tabs, sections and wider fields. */
+.rt-fields.cols-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.client-runtime .rt-dialog:is(#rt-drawer, dialog):has(.rt-fields.cols-4) {
+  width: min(1000px, 100vw);
+}
+.rt-form-block + .rt-form-block {
+  border-top: 1px solid var(--rt-border, #e4eae6);
+}
+.rt-form-block > .rt-form-section {
+  margin: 20px 28px -8px;
+  padding: 0;
+  border: 0;
+  font-size: 14px;
+}
+.rt-form-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 12px 24px 0;
+  border-bottom: 1px solid var(--rt-border, #e4eae6);
+  overflow-x: auto;
+}
+.client-runtime .rt-form-tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  padding: 10px 14px;
+  font-size: 13.5px;
+  color: var(--rt-muted, #6f8176);
+  white-space: nowrap;
+}
+.client-runtime .rt-form-tabs button[aria-selected='true'] {
+  color: var(--client-primary);
+  border-bottom-color: var(--client-primary);
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .rt-fields:is(.cols-2, .cols-3, .cols-4) {
+    grid-template-columns: 1fr;
+  }
+  .rt-fields > [data-field-wrapper] {
+    grid-column: auto !important;
+  }
+}
+
+/* Screen designer: card sizes, picture, title row and badge. */
+.rt-cards.size-small {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+}
+.rt-cards.size-small .rt-card {
+  padding: 14px;
+}
+.rt-cards.size-large {
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 20px;
+}
+.rt-cards.size-large .rt-card {
+  padding: 26px;
+}
+.rt-card,
+.rt-kcard {
+  overflow: hidden;
+}
+.rt-card-media {
+  margin: -22px -22px 14px;
+  aspect-ratio: 16 / 9;
+  background: var(--rt-soft, #f2f5f3);
+}
+.rt-cards.size-small .rt-card-media {
+  margin: -14px -14px 10px;
+}
+.rt-cards.size-large .rt-card-media {
+  margin: -26px -26px 16px;
+}
+.rt-kcard .rt-card-media {
+  margin: 0 0 10px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.rt-card-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.rt-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.rt-card-head h3 {
+  margin: 0;
+}
+.rt-card .rt-card-head p.rt-card-sub,
+.rt-kcard .rt-card-head p.rt-card-sub {
+  display: block;
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--rt-muted, #8a998f);
+}
+.rt-card-badge {
+  flex: none;
+}
+.rt-card p.bare,
+.rt-kcard p.bare {
+  justify-content: flex-start;
+}
+/* Table looks */
+.client-runtime .rt-table-wrap.density-compact td {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.client-runtime .rt-table-wrap.density-compact th {
+  padding-top: 9px;
+  padding-bottom: 9px;
+}
+.client-runtime .rt-table-wrap.density-spacious td {
+  padding-top: 22px;
+  padding-bottom: 22px;
+}
+.client-runtime .rt-table-wrap.striped tbody tr[data-row]:not([data-tint]):nth-child(even) td {
+  background: color-mix(in srgb, var(--rt-text, #17251d) 4%, var(--rt-surface, white));
+}
+.client-runtime
+  .rt-table-wrap.striped
+  tbody
+  tr[data-row]:not([data-tint]):nth-child(even):hover
+  td {
+  background: color-mix(in srgb, var(--client-primary) 5%, var(--rt-surface, white));
+}
+.rt-table-wrap.wrap table {
+  white-space: normal;
+}
+.client-runtime .rt-table-wrap.wrap td {
+  max-width: 360px;
+  min-width: 110px;
+  overflow-wrap: break-word;
+}

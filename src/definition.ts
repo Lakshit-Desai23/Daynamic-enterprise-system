@@ -81,6 +81,47 @@ function validateScreen(m: Model) {
     s.rowColor === undefined || field(s.rowColor, ['select']),
     `${m.name}: row colours come from a select field.`,
   );
+  if (s.card !== undefined) {
+    const c = s.card;
+    assert(c && typeof c === 'object' && !Array.isArray(c), `${m.name}: invalid card design.`);
+    assert(c.title === undefined || !!field(c.title), `${m.name}: the card title needs a field.`);
+    assert(
+      c.subtitle === undefined || !!field(c.subtitle),
+      `${m.name}: the card subtitle needs a field.`,
+    );
+    assert(
+      c.badge === undefined || !!field(c.badge, ['select', 'boolean', 'user', 'relation', 'text']),
+      `${m.name}: the card badge needs a choice, yes/no, team member, link or text field.`,
+    );
+    assert(
+      c.image === undefined || !!field(c.image, ['image']),
+      `${m.name}: the card picture needs a picture field.`,
+    );
+    assert(
+      c.size === undefined || ['small', 'medium', 'large'].includes(c.size),
+      `${m.name}: invalid card size.`,
+    );
+    assert(
+      c.labels === undefined || typeof c.labels === 'boolean',
+      `${m.name}: invalid card labels.`,
+    );
+  }
+  if (s.table !== undefined) {
+    const t = s.table;
+    assert(t && typeof t === 'object' && !Array.isArray(t), `${m.name}: invalid table design.`);
+    assert(
+      t.density === undefined || ['compact', 'comfortable', 'spacious'].includes(t.density),
+      `${m.name}: invalid row height.`,
+    );
+    assert(
+      t.striped === undefined || typeof t.striped === 'boolean',
+      `${m.name}: invalid stripes.`,
+    );
+    assert(
+      t.wrap === undefined || typeof t.wrap === 'boolean',
+      `${m.name}: invalid text wrapping.`,
+    );
+  }
   for (const f of m.fields)
     if (f.optionColors !== undefined)
       assert(

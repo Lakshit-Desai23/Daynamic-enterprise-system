@@ -37,6 +37,18 @@ export type Screen = {
   totals?: boolean;
   /** A select field whose option colour marks each row or card. */
   rowColor?: string;
+  /** Cards and board: which fields make the card's picture, title, subtitle and badge. */
+  card?: {
+    title?: string;
+    subtitle?: string;
+    badge?: string;
+    image?: string;
+    size?: 'small' | 'medium' | 'large';
+    /** Field names shown next to values on the card; false shows values alone. */
+    labels?: boolean;
+  };
+  /** Table: row height, stripes and wrapped text. */
+  table?: { density?: 'compact' | 'comfortable' | 'spacious'; striped?: boolean; wrap?: boolean };
 };
 export type Operand = { field: string } | { value: string | number | boolean | null };
 export type Formula = {
@@ -117,8 +129,19 @@ export type Model = {
     /** Headings placed before a field, such as "Contact details". */
     sections?: { title: string; start: string }[];
     related?: { model: string; relation: string; title: string }[];
+    /**
+     * The form as designed in the form designer: tabs of sections, each with its own number of
+     * columns and fields that may span several columns. Fields left out follow at the end.
+     */
+    design?: FormDesign;
   };
   attachments?: boolean;
+};
+export type FormDesign = {
+  tabs: {
+    title: string;
+    sections: { title?: string; columns: 1 | 2 | 3 | 4; fields: { id: string; span?: number }[] }[];
+  }[];
 };
 export type Permission = {
   model: string;
