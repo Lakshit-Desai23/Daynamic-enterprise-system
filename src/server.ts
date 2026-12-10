@@ -21,7 +21,7 @@ import { assert } from './errors.ts';
 import { transition } from './workflow.ts';
 import { compile, plan } from './compiler.ts';
 import { zip } from './zip.ts';
-import { headers, localRequest, body, json, asset, failure } from './http.ts';
+import { headers, localRequest, body, json, asset, failure, currentDeployment } from './http.ts';
 import {
   previewMigration,
   applyMigration,
@@ -45,7 +45,18 @@ const directory = resolve(
   process.env.FORMA_DATA_DIR || fileURLToPath(new URL('../data/', import.meta.url)),
 );
 await mkdir(directory, { recursive: true });
-const releaseLock = await acquireRuntimeLock(join(directory, 'runtime.lock'));
+// On a server a new container may start while the old one is still shutting down: wait for it.
+const releaseLock = await acquireRuntimeLock(join(directory, 'runtime.lock'), {
+  wait: currentDeployment().published ? 90000 : 0,
+}).catch((error) => {
+  if (error?.status === 409 && currentDeployment().published) {
+    console.error(
+      'Another copy of this app is still using its data folder. Only one may run at a time: on Coolify, turn on Consistent Container Name (Configuration, Advanced) so an update stops the old copy first.',
+    );
+    process.exit(1);
+  }
+  throw error;
+});
 const store = new Store(join(directory, 'studio.sqlite')),
   auth = new Auth(store);
 if (!store.apps().length && auth.setupRequired()) {
@@ -87,6 +98,11 @@ const server = createServer(async (req, res) => {
     localRequest(req);
     const url = new URL(req.url!, 'http://localhost'),
       path = url.pathname;
+    // For the hosting platform's health check.
+    if (path === '/healthz') {
+      res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
+      return res.end('ok');
+    }
     if (!path.startsWith('/api/')) {
       assert(req.method === 'GET', 'Method not allowed.', 405);
       return await asset(path, fileURLToPath(new URL('../public/', import.meta.url)), res);
@@ -487,11 +503,25 @@ const server = createServer(async (req, res) => {
     failure(res, error);
   }
 });
-server.listen(Number(process.env.PORT ?? 4317), '127.0.0.1', () =>
-  console.log(`Forma Studio: http://127.0.0.1:${(server.address() as any).port}`),
+const site = currentDeployment();
+if (site.published) {
+  // A new installation on a public server: only someone who can read the log can claim it.
+  const code = auth.requireSetupCode(process.env.FORMA_SETUP_CODE);
+  if (code)
+    console.log(
+      `\n  First start: create the owner account at ${site.origins[0]} with setup code ${code}\n`,
+    );
+}
+server.listen(Number(process.env.PORT ?? 4317), site.host, () =>
+  console.log(
+    `Forma Studio: ${site.published ? site.origins.join(', ') : 'http://127.0.0.1:' + (server.address() as any).port}`,
+  ),
 );
 for (const signal of ['SIGTERM', 'SIGINT'] as const)
-  process.on(signal, () =>
+  process.on(signal, () => {
+    // Open browser connections must not hold the shutdown up.
+    setTimeout(() => process.exit(1), 15000).unref();
+    server.closeIdleConnections();
     server.close(async () => {
       await automations.stop();
       savedReports.stop();
@@ -501,5 +531,5 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const)
       store.close();
       await releaseLock();
       process.exit(0);
-    }),
-  );
+    });
+  });

@@ -12,6 +12,10 @@ npm start
 
 Open **http://127.0.0.1:4317**. Existing owner accounts, client definitions and records are preserved. New installations ask you to create the first owner account with a password of at least 12 characters. There is no default password. Restart a previously running server after upgrading the source. `npm run dev` watches server changes; refresh the browser after changing frontend files.
 
+## Running on a server
+
+The repository's `Dockerfile` runs the studio on Coolify or any Docker host; no npm install or build step is needed. Mount a volume at `/data` and set `FORMA_PUBLIC_URL` to the public address (for example `https://app.example.com`). Without it the studio stays local-only (localhost, loopback). On a new installation the server log prints a setup code that is needed to create the owner account (or set your own with `FORMA_SETUP_CODE`). Sessions use secure cookies over HTTPS, sign-in limits use the visitor's address from the proxy, `/healthz` answers health checks, and only one copy of the server may use a data folder at a time. Step-by-step guide (Gujarati): [Hostinger VPS + Coolify](docs/deploy-hostinger-coolify.md).
+
 ## Source formatting and clean studio reset
 
 The application still runs without installing packages. Development formatting uses pinned Prettier; run `npm ci` on a fresh checkout, then `npm run format` or `npm run format:check`. Formatting covers TypeScript, browser JavaScript, CSS, HTML and Markdown. `npm test` covers validation, generated apps and safe reset behavior.

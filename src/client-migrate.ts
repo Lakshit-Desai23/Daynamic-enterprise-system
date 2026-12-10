@@ -1,12 +1,15 @@
 // Included in generated applications. Run from the new app bundle while the server is stopped.
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Store } from './src/store.ts';
 import { previewMigration, applyMigration } from './src/lifecycle.ts';
 import { acquireRuntimeLock } from './src/runtime-lock.ts';
 import { assert } from './src/errors.ts';
 const root = new URL('./', import.meta.url),
-  data = new URL('./data/', root);
+  // The same data folder as the server: ./data, or FORMA_DATA_DIR on a server.
+  data = process.env.FORMA_DATA_DIR
+    ? pathToFileURL(process.env.FORMA_DATA_DIR.replace(/\/?$/, '/'))
+    : new URL('./data/', root);
 await mkdir(data, { recursive: true });
 const unlock = await acquireRuntimeLock(fileURLToPath(new URL('runtime.lock', data)));
 let store: Store | undefined;

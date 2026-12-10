@@ -3,7 +3,7 @@ import type { ScryptOptions } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Store } from './store.ts';
 import { assert } from './errors.ts';
-import { body, json } from './http.ts';
+import { body, json, cookieSecurity, clientAddress } from './http.ts';
 import { newSecret, otpauthUri, recoveryCodes, recoveryHash, verifyTotp } from './mfa.ts';
 export type Principal = {
   role: string;
@@ -85,6 +85,17 @@ export class Auth {
       .map((c) => c.name);
     if (!columns.includes('branch'))
       this.store.control().exec('ALTER TABLE memberships ADD COLUMN branch TEXT');
+  }
+  /**
+   * On a public server the first account needs this code, printed in the server log, so that
+   * nobody else can claim a new installation before its owner does.
+   */
+  setupCode = '';
+  /** Makes a setup code when the app is published and has no accounts yet; returns it. */
+  requireSetupCode(code?: string) {
+    if (!this.setupRequired()) return '';
+    this.setupCode = (code || randomBytes(6).toString('hex').toUpperCase()).trim();
+    return this.setupCode;
   }
   setupRequired() {
     return Number(this.store.control().prepare('SELECT COUNT(*) AS n FROM users').get()!.n) === 0;
@@ -203,7 +214,10 @@ export class Auth {
     return { role, userId: identity.id, ...(branch ? { branch } : {}) };
   }
   public(identity: Identity | null) {
-    if (!identity) return { setupRequired: this.setupRequired(), user: null };
+    if (!identity) {
+      const setupRequired = this.setupRequired();
+      return { setupRequired, setupCode: setupRequired && !!this.setupCode, user: null };
+    }
     return {
       setupRequired: false,
       user: {
@@ -229,7 +243,7 @@ export class Auth {
       .run(hash(token), user, csrf, expires);
     res.setHeader(
       'Set-Cookie',
-      `${this.cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200`,
+      `${this.cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${cookieSecurity()}`,
     );
     return csrf;
   }
@@ -243,6 +257,19 @@ export class Auth {
     if (path === '/api/auth/setup') {
       assert(this.setupRequired(), 'Initial setup is already complete.', 409);
       const data = await body(req);
+      if (this.setupCode) {
+        const given = Buffer.from(
+            String(data?.setupCode ?? '')
+              .trim()
+              .toUpperCase(),
+          ),
+          expected = Buffer.from(this.setupCode.toUpperCase());
+        assert(
+          given.length === expected.length && timingSafeEqual(given, expected),
+          'Enter the setup code from the server log.',
+          403,
+        );
+      }
       // Hash before entering a synchronous transaction; recheck first-owner exclusivity inside it.
       const password = await passwordHash(data?.password);
       assert(
@@ -281,9 +308,7 @@ export class Auth {
         typeof data?.email === 'string' && data.email.length <= 320,
         'Enter your email and password.',
       );
-      const key = hash(
-          (req.socket.remoteAddress || 'local') + '|' + data.email.trim().toLowerCase(),
-        ),
+      const key = hash(clientAddress(req) + '|' + data.email.trim().toLowerCase()),
         now = Date.now();
       this.store.control().prepare('DELETE FROM login_attempts WHERE reset<?').run(now);
       const count = this.store
@@ -331,7 +356,7 @@ export class Auth {
       this.store.control().prepare('DELETE FROM sessions WHERE hash=?').run(identity.session);
       res.setHeader(
         'Set-Cookie',
-        `${this.cookieName}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`,
+        `${this.cookieName}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${cookieSecurity()}`,
       );
       json(res, { ok: true });
       return true;
@@ -418,7 +443,7 @@ export class Auth {
       });
       res.setHeader(
         'Set-Cookie',
-        `${this.cookieName}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`,
+        `${this.cookieName}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${cookieSecurity()}`,
       );
       json(res, { ok: true });
       return true;

@@ -1,0 +1,19 @@
+# Forma Studio with its data on a named volume. Coolify can deploy this file directly
+# ("Docker Compose" build pack); on a plain Docker host run: docker compose up -d --build
+services:
+  forma:
+    build: .
+    restart: unless-stopped
+    environment:
+      # The address people open, with https. Several addresses can be listed with commas.
+      FORMA_PUBLIC_URL: ${FORMA_PUBLIC_URL:?Set FORMA_PUBLIC_URL, for example https://app.example.com}
+      # Optional: your own code for creating the first account (otherwise one is printed in the log).
+      FORMA_SETUP_CODE: ${FORMA_SETUP_CODE:-}
+      # How many daily backups to keep in /data/backups/daily.
+      FORMA_BACKUP_KEEP: ${FORMA_BACKUP_KEEP:-14}
+    volumes:
+      - forma-data:/data
+    expose:
+      - '4317'
+volumes:
+  forma-data:

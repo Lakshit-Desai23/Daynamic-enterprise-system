@@ -1,0 +1,17 @@
+# Keep the image small and free of local data and secrets.
+.git
+.github
+node_modules
+data
+_backups
+exports
+test-results
+tests
+docs
+*.sqlite*
+*.key
+.env
+.env.*
+Dockerfile
+docker-compose.yml
+.dockerignore

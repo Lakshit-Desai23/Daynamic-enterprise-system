@@ -2,22 +2,44 @@ import { setupExperience, experienceApi, installLocalTriggers } from './src/expe
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { resolve, join } from 'node:path';
 import { Store } from './src/store.ts';
 import { Auth } from './src/auth.ts';
 import { SavedReports } from './src/saved-reports.ts';
 import { membersApi } from './src/members-api.ts';
 import { queryRecords, report, reportRecords, exportCsv, importCsv } from './src/data-tools.ts';
-import { body, json, localRequest, headers, asset, failure } from './src/http.ts';
+import {
+  body,
+  json,
+  localRequest,
+  headers,
+  asset,
+  failure,
+  currentDeployment,
+} from './src/http.ts';
 import { assert } from './src/errors.ts';
 import { acquireRuntimeLock } from './src/runtime-lock.ts';
 // WORKFLOW_IMPORT
 // AUTOMATION_IMPORT
 const definition = JSON.parse(await readFile(new URL('./app.json', import.meta.url), 'utf8'));
-await mkdir(new URL('./data/', import.meta.url), { recursive: true });
-const releaseLock = await acquireRuntimeLock(
-  fileURLToPath(new URL('./data/runtime.lock', import.meta.url)),
+// Data lives in ./data, or in FORMA_DATA_DIR (a mounted volume on a server).
+const dataDir = resolve(
+  process.env.FORMA_DATA_DIR || fileURLToPath(new URL('./data/', import.meta.url)),
 );
-const store = new Store(fileURLToPath(new URL('./data/app.sqlite', import.meta.url)), 'shared'),
+await mkdir(dataDir, { recursive: true });
+// On a server a new container may start while the old one is still shutting down: wait for it.
+const releaseLock = await acquireRuntimeLock(join(dataDir, 'runtime.lock'), {
+  wait: currentDeployment().published ? 90000 : 0,
+}).catch((error) => {
+  if (error?.status === 409 && currentDeployment().published) {
+    console.error(
+      'Another copy of this app is still using its data folder. Only one may run at a time: on Coolify, turn on Consistent Container Name (Configuration, Advanced) so an update stops the old copy first.',
+    );
+    process.exit(1);
+  }
+  throw error;
+});
+const store = new Store(join(dataDir, 'app.sqlite'), 'shared'),
   existing = store.apps()[0];
 if (!existing) store.addApp(definition);
 else
@@ -38,6 +60,10 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url!, 'http://localhost'),
       path = url.pathname,
       app = definition.id;
+    if (path === '/healthz') {
+      res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
+      return res.end('ok');
+    }
     if (!path.startsWith('/api/')) {
       assert(req.method === 'GET', 'Method not allowed.', 405);
       return await asset(path, fileURLToPath(new URL('./public/', import.meta.url)), res);
@@ -127,16 +153,33 @@ const server = createServer(async (req, res) => {
     failure(res, error);
   }
 });
-server.listen(Number(process.env.PORT ?? 4318), '127.0.0.1', () =>
-  console.log('Client app: http://127.0.0.1:' + (server.address() as any).port),
+const site = currentDeployment();
+if (site.published) {
+  // A new installation on a public server: only someone who can read the log can claim it.
+  const code = auth.requireSetupCode(process.env.FORMA_SETUP_CODE);
+  if (code)
+    console.log(
+      `\n  First start: create the first account at ${site.origins[0]} with setup code ${code}\n`,
+    );
+}
+server.listen(Number(process.env.PORT ?? 4318), site.host, () =>
+  console.log(
+    'Client app: ' +
+      (site.published
+        ? site.origins.join(', ')
+        : 'http://127.0.0.1:' + (server.address() as any).port),
+  ),
 );
 for (const signal of ['SIGTERM', 'SIGINT'] as const)
-  process.on(signal, () =>
+  process.on(signal, () => {
+    // Open browser connections must not hold the shutdown up.
+    setTimeout(() => process.exit(1), 15000).unref();
+    server.closeIdleConnections();
     server.close(async () => {
       savedReports.stop();
       // AUTOMATION_STOP
       store.close();
       await releaseLock();
       process.exit(0);
-    }),
-  );
+    });
+  });
